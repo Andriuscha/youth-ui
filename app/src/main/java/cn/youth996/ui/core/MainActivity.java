@@ -84,6 +84,10 @@ public class MainActivity extends AppCompatActivity {
     private MusicPlayerManager musicPlayerManager;
     private LinearLayout desktopMainLayout;
     private LinearLayout centerArea;
+
+    // 当前已用画中画窗口替代卡片的包名（用于设置变更时切换/关闭）
+    private String appliedMusicPipPackage;
+    private String appliedMapPipPackage;
     
     // ImageView 组件声明
     private ImageView imgBack;
@@ -222,6 +226,153 @@ public class MainActivity extends AppCompatActivity {
         adjustMainLayoutBottomSafeArea();
         // 给中间主区域一个最小高度（占屏幕 50%），保证中间两张主卡足够大
         applyCenterAreaMinHeight();
+        // 按设置用画中画窗口替代音乐/地图卡片
+        setupCardPipWindows();
+    }
+
+    /**
+     * 首帧布局完成后按卡片实际位置应用画中画卡片设置
+     */
+    private void setupCardPipWindows() {
+        if (centerArea == null) {
+            return;
+        }
+        centerArea.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                if (right - left > 0 && bottom - top > 0) {
+                    v.removeOnLayoutChangeListener(this);
+                    // 布局回调内视图在窗口中的坐标尚未最终确定，等下一帧再取卡片位置
+                    v.post(MainActivity.this::applyCardPipWindows);
+                }
+            }
+        });
+    }
+
+    /**
+     * 应用「音乐/地图卡片画中画」设置
+     *
+     * - 音乐画中画：隐藏音乐卡片，在原位置/尺寸上显示默认音乐应用的画中画窗口
+     * - 地图画中画：在导航卡片位置/尺寸上显示默认地图应用的画中画窗口
+     */
+    public void applyCardPipWindows() {
+        View musicCard = findViewById(R.id.music_player_card);
+        View navCard = findViewById(R.id.nav_preview_container);
+        if (musicCard == null || navCard == null
+                || musicCard.getWidth() <= 0 || navCard.getWidth() <= 0) {
+            // 布局尚未完成，等下一次布局回调
+            return;
+        }
+        PipDisplayManager pip = PipDisplayManager.get();
+
+        // 音乐卡片
+        boolean musicPip = DesktopCardSettings.isMusicPipMode(this);
+        String musicPackage = DesktopCardSettings.getMusicPackage(this);
+        boolean musicReady = musicPip && !musicPackage.isEmpty()
+                && !musicPackage.equals(getPackageName());
+        musicCard.setVisibility(musicReady ? View.INVISIBLE : View.VISIBLE);
+        if (musicReady) {
+            if (appliedMusicPipPackage != null && !appliedMusicPipPackage.equals(musicPackage)
+                    && pip.isShowing(appliedMusicPipPackage)) {
+                pip.hide(appliedMusicPipPackage);
+            }
+            int[] rect = getPipRect(MUSIC_PIP_RECT);
+            if (pip.show(this, musicPackage, rect[0], rect[1], rect[2], rect[3])) {
+                appliedMusicPipPackage = musicPackage;
+            }
+        } else if (appliedMusicPipPackage != null) {
+            pip.hide(appliedMusicPipPackage);
+            appliedMusicPipPackage = null;
+        }
+
+        // 地图卡片
+        boolean mapPip = FloatingWindowManager.isMapPipMode(this);
+        String mapPackage = getMapPackage();
+        if (mapPip) {
+            if (appliedMapPipPackage != null && !appliedMapPipPackage.equals(mapPackage)
+                    && pip.isShowing(appliedMapPipPackage)) {
+                pip.hide(appliedMapPipPackage);
+            }
+            int[] rect = getPipRect(MAP_PIP_RECT);
+            if (pip.show(this, mapPackage, rect[0], rect[1], rect[2], rect[3])) {
+                appliedMapPipPackage = mapPackage;
+            }
+        } else if (appliedMapPipPackage != null) {
+            pip.hide(appliedMapPipPackage);
+            appliedMapPipPackage = null;
+        }
+        refreshFloatingMapButtonIcon();
+    }
+
+    /**
+     * 点击底部小卡片时调用：若对应画中画模式已开启，则用画中画窗口打开对应应用
+     *
+     * @param music true=音乐卡片，false=地图卡片
+     * @return true 表示已按画中画模式处理（调用方不再执行默认打开逻辑）；
+     *         窗口已显示时也返回 true，避免重复打开
+     */
+    public boolean openCardPipIfNeeded(boolean music) {
+        PipDisplayManager pip = PipDisplayManager.get();
+        if (music) {
+            if (!DesktopCardSettings.isMusicPipMode(this)) {
+                return false;
+            }
+            String packageName = DesktopCardSettings.getMusicPackage(this);
+            if (packageName.isEmpty()) {
+                return false;
+            }
+            if (pip.isShowing(packageName)) {
+                return true;
+            }
+            int[] rect = getPipRect(MUSIC_PIP_RECT);
+            if (pip.show(this, packageName, rect[0], rect[1], rect[2], rect[3])) {
+                appliedMusicPipPackage = packageName;
+                return true;
+            }
+            return false;
+        }
+
+        if (!FloatingWindowManager.isMapPipMode(this)) {
+            return false;
+        }
+        String packageName = getMapPackage();
+        if (pip.isShowing(packageName)) {
+            return true;
+        }
+        int[] rect = getPipRect(MAP_PIP_RECT);
+        if (pip.show(this, packageName, rect[0], rect[1], rect[2], rect[3])) {
+            appliedMapPipPackage = packageName;
+            refreshFloatingMapButtonIcon();
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * 画中画窗口默认矩形（相对屏幕的比例）
+     *
+     * 数值来自 2560×1440 下手工调校的结果：
+     *   地图：x=30, y=75, 宽=1723, 高=999
+     *   音乐：x=1812, y=74, 宽=716, 高=996
+     */
+    private static final float[] MAP_PIP_RECT =
+            {30f / 2560f, 75f / 1440f, 1723f / 2560f, 999f / 1440f};
+    private static final float[] MUSIC_PIP_RECT =
+            {1812f / 2560f, 74f / 1440f, 716f / 2560f, 996f / 1440f};
+
+    /**
+     * 按屏幕比例换算画中画窗口的像素矩形：x、y、宽、高
+     */
+    private int[] getPipRect(float[] ratio) {
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        int screenWidth = metrics.widthPixels;
+        int screenHeight = metrics.heightPixels;
+        int x = Math.round(ratio[0] * screenWidth);
+        int y = Math.round(ratio[1] * screenHeight);
+        int width = Math.min(Math.round(ratio[2] * screenWidth), screenWidth - x);
+        int height = Math.min(Math.round(ratio[3] * screenHeight), screenHeight - y);
+        return new int[]{x, y, width, height};
     }
 
     /**
@@ -1772,6 +1923,7 @@ public class MainActivity extends AppCompatActivity {
         if (PipDisplayManager.get().isShowing(mapPackage)) {
             Log.i(TAG, "【画中画】点击关闭");
             PipDisplayManager.get().hide(mapPackage);
+            appliedMapPipPackage = null;
             Toast.makeText(this, "画中画地图已关闭", Toast.LENGTH_SHORT).show();
             refreshFloatingMapButtonIcon();
             return;
@@ -1782,21 +1934,16 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "请先安装高德地图车机版", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (PipDisplayManager.get().show(this, mapPackage)) {
+        // 地图画中画使用调校好的固定矩形
+        int[] rect = getPipRect(MAP_PIP_RECT);
+        boolean shown = rect[2] > 0
+                ? PipDisplayManager.get().show(this, mapPackage, rect[0], rect[1], rect[2], rect[3])
+                : PipDisplayManager.get().show(this, mapPackage);
+        if (shown) {
+            appliedMapPipPackage = mapPackage;
             Toast.makeText(this, "画中画地图已显示", Toast.LENGTH_SHORT).show();
         }
         refreshFloatingMapButtonIcon();
-    }
-
-    /**
-     * 供设置页调用：切换地图模式时，若画中画正在显示则关闭
-     */
-    public void hideEmbeddedPipMap() {
-        String mapPackage = getMapPackage();
-        if (PipDisplayManager.get().isShowing(mapPackage)) {
-            PipDisplayManager.get().hide(mapPackage);
-            refreshFloatingMapButtonIcon();
-        }
     }
 
     private void updateAcTempDisplay() {

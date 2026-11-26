@@ -133,6 +133,23 @@ public final class PipDisplayManager {
      * @return true 表示窗口已创建
      */
     public boolean show(Activity activity, String packageName) {
+        return showInternal(activity, packageName, -1, -1, -1, -1);
+    }
+
+    /**
+     * 在指定位置与尺寸打开画中画窗口（用于替代桌面卡片）
+     *
+     * 若窗口已存在，则只更新位置与尺寸，不会重复拉起应用。
+     *
+     * @return true 表示窗口已创建 / 已更新
+     */
+    public boolean show(Activity activity, String packageName,
+                        int x, int y, int width, int height) {
+        return showInternal(activity, packageName, x, y, width, height);
+    }
+
+    private boolean showInternal(Activity activity, String packageName,
+                                 int x, int y, int width, int height) {
         if (activity == null || packageName == null || packageName.isEmpty()) {
             return false;
         }
@@ -141,9 +158,13 @@ public final class PipDisplayManager {
             Log.w(TAG, "画中画浮层不可用");
             return false;
         }
+        boolean explicitBounds = width > 0 && height > 0;
 
         Session existing = sessions.get(packageName);
         if (existing != null && existing.card != null) {
+            if (explicitBounds) {
+                applyExplicitBounds(existing, x, y, width, height);
+            }
             layer.bringChildToFront(existing.card);
             return true;
         }
@@ -157,8 +178,12 @@ public final class PipDisplayManager {
         Session session = existing;
         if (session == null) {
             session = new Session(packageName, component.flattenToShortString());
-            applyDefaultBounds(session);
             sessions.put(packageName, session);
+        }
+        if (explicitBounds) {
+            applyExplicitBounds(session, x, y, width, height);
+        } else if (session.width <= 0 || session.height <= 0) {
+            applyDefaultBounds(session);
         }
 
         createCard(session);
@@ -171,6 +196,33 @@ public final class PipDisplayManager {
         ensureTouchServer();
         Log.i(TAG, "画中画已打开: " + packageName + " display=" + session.displayId);
         return true;
+    }
+
+    /**
+     * 使用调用方给定的矩形作为窗口与虚拟屏尺寸
+     */
+    private void applyExplicitBounds(Session session, int x, int y, int width, int height) {
+        DisplayMetrics metrics = host.getResources().getDisplayMetrics();
+        boolean sizeChanged = session.width != width || session.height != height;
+        session.width = width;
+        session.height = height;
+        session.x = x;
+        session.y = y;
+        if (session.dpi <= 0) {
+            session.dpi = metrics.densityDpi;
+        }
+        if (session.card != null) {
+            FrameLayout.LayoutParams params =
+                    (FrameLayout.LayoutParams) session.card.getLayoutParams();
+            params.width = width;
+            params.height = height;
+            params.leftMargin = x;
+            params.topMargin = y;
+            session.card.setLayoutParams(params);
+        }
+        if (session.display != null && sizeChanged) {
+            resizeDisplay(session);
+        }
     }
 
     /**

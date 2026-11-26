@@ -23,6 +23,7 @@ import androidx.fragment.app.Fragment;
 
 import cn.youth996.ui.R;
 import cn.youth996.ui.adb.AdbProtocolClient;
+import cn.youth996.ui.core.DesktopCardSettings;
 import cn.youth996.ui.core.FloatingWindowManager;
 import cn.youth996.ui.receiver.BootReceiver;
 
@@ -52,6 +53,10 @@ public class SettingsSystemFragment extends Fragment {
     private ImageView imgFloatMapIcon;
     private TextView textFloatMapPackage;
     private Switch switchMapPipMode;
+    private LinearLayout layoutMusicApp;
+    private ImageView imgMusicIcon;
+    private TextView textMusicPackage;
+    private Switch switchMusicPipMode;
 
     private SharedPreferences prefs;
 
@@ -92,6 +97,10 @@ public class SettingsSystemFragment extends Fragment {
         imgFloatMapIcon = view.findViewById(R.id.img_float_map_icon);
         textFloatMapPackage = view.findViewById(R.id.text_float_map_package);
         switchMapPipMode = view.findViewById(R.id.switch_map_pip_mode);
+        layoutMusicApp = view.findViewById(R.id.layout_music_app);
+        imgMusicIcon = view.findViewById(R.id.img_music_icon);
+        textMusicPackage = view.findViewById(R.id.text_music_package);
+        switchMusicPipMode = view.findViewById(R.id.switch_music_pip_mode);
     }
 
     private void loadSettings() {
@@ -117,8 +126,12 @@ public class SettingsSystemFragment extends Fragment {
         if (switchMapPipMode != null && getContext() != null) {
             switchMapPipMode.setChecked(FloatingWindowManager.isMapPipMode(requireContext()));
         }
+        if (switchMusicPipMode != null && getContext() != null) {
+            switchMusicPipMode.setChecked(DesktopCardSettings.isMusicPipMode(requireContext()));
+        }
 
         refreshFloatMapApp();
+        refreshMusicApp();
     }
 
     private void setupListeners() {
@@ -222,21 +235,48 @@ public class SettingsSystemFragment extends Fragment {
             layoutFloatMapApp.setOnClickListener(v -> showMapAppPickerDialog());
         }
 
+        if (layoutMusicApp != null) {
+            layoutMusicApp.setOnClickListener(v -> showMusicAppPickerDialog());
+        }
+
+        if (switchMusicPipMode != null) {
+            switchMusicPipMode.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (getContext() == null) return;
+                DesktopCardSettings.setMusicPipMode(requireContext(), isChecked);
+                applyCardPipSettings();
+                if (isChecked && DesktopCardSettings.getMusicPackage(requireContext()).isEmpty()) {
+                    Toast.makeText(requireContext(), "请先选择默认音乐应用",
+                            Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(requireContext(),
+                            isChecked ? "音乐卡片已切换为画中画" : "音乐卡片已恢复",
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
         if (switchMapPipMode != null) {
             switchMapPipMode.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 if (getContext() == null) return;
                 FloatingWindowManager.setMapPipMode(requireContext(), isChecked);
-                // 切换模式时若地图正在显示，先关闭当前形态，由用户重新打开
+                // 切换模式时先关闭悬浮窗形态，再按卡片画中画模式重新应用
                 if (FloatingWindowManager.isAmapFloatShowing()) {
                     FloatingWindowManager.hideAmapFloatMap(requireContext());
                 }
-                if (getActivity() instanceof cn.youth996.ui.core.MainActivity) {
-                    ((cn.youth996.ui.core.MainActivity) getActivity()).hideEmbeddedPipMap();
-                }
+                applyCardPipSettings();
                 Toast.makeText(requireContext(),
-                        isChecked ? "已切换为画中画地图模式" : "已切换为悬浮地图模式",
+                        isChecked ? "已切换为画中画地图模式" : "已关闭画中画地图模式",
                         Toast.LENGTH_SHORT).show();
             });
+        }
+    }
+
+    /**
+     * 通知桌面按最新设置重新应用音乐/地图卡片画中画
+     */
+    private void applyCardPipSettings() {
+        if (getActivity() instanceof cn.youth996.ui.core.MainActivity) {
+            ((cn.youth996.ui.core.MainActivity) getActivity()).applyCardPipWindows();
         }
     }
 
@@ -260,9 +300,69 @@ public class SettingsSystemFragment extends Fragment {
     }
 
     /**
+     * 回显当前选择的默认音乐应用（图标 + 包名）
+     */
+    private void refreshMusicApp() {
+        if (getContext() == null || textMusicPackage == null) return;
+
+        String musicPackage = DesktopCardSettings.getMusicPackage(requireContext());
+        textMusicPackage.setText(musicPackage.isEmpty() ? "未选择" : musicPackage);
+
+        if (imgMusicIcon != null) {
+            if (musicPackage.isEmpty()) {
+                imgMusicIcon.setImageDrawable(null);
+                return;
+            }
+            try {
+                PackageManager pm = requireContext().getPackageManager();
+                imgMusicIcon.setImageDrawable(pm.getApplicationIcon(musicPackage));
+            } catch (Exception e) {
+                imgMusicIcon.setImageDrawable(null);
+            }
+        }
+    }
+
+    private interface OnAppSelectedListener {
+        void onAppSelected(String packageName);
+    }
+
+    /**
      * 弹出已安装应用列表，选择作为悬浮地图的应用
      */
     private void showMapAppPickerDialog() {
+        showAppPickerDialog("选择默认地图应用",
+                FloatingWindowManager.getMapPackage(requireContext()),
+                packageName -> {
+                    FloatingWindowManager.setMapPackage(requireContext(), packageName);
+                    refreshFloatMapApp();
+                    // 地图画中画开启时立即切换到新应用
+                    applyCardPipSettings();
+                    Toast.makeText(requireContext(), "已设置默认地图: " + packageName,
+                            Toast.LENGTH_SHORT).show();
+                });
+    }
+
+    /**
+     * 弹出已安装应用列表，选择作为默认音乐的应用
+     */
+    private void showMusicAppPickerDialog() {
+        showAppPickerDialog("选择默认音乐应用",
+                DesktopCardSettings.getMusicPackage(requireContext()),
+                packageName -> {
+                    DesktopCardSettings.setMusicPackage(requireContext(), packageName);
+                    refreshMusicApp();
+                    // 音乐画中画开启时立即切换到新应用
+                    applyCardPipSettings();
+                    Toast.makeText(requireContext(), "已设置默认音乐: " + packageName,
+                            Toast.LENGTH_SHORT).show();
+                });
+    }
+
+    /**
+     * 通用应用选择弹窗
+     */
+    private void showAppPickerDialog(String title, String currentPackage,
+                                     OnAppSelectedListener listener) {
         if (getContext() == null) return;
 
         PackageManager pm = requireContext().getPackageManager();
@@ -279,7 +379,6 @@ public class SettingsSystemFragment extends Fragment {
         }
         apps.sort((a, b) -> a.loadLabel(pm).toString().compareToIgnoreCase(b.loadLabel(pm).toString()));
 
-        String currentPackage = FloatingWindowManager.getMapPackage(requireContext());
         int checkedIndex = -1;
         for (int i = 0; i < apps.size(); i++) {
             if (apps.get(i).activityInfo.packageName.equals(currentPackage)) {
@@ -308,12 +407,10 @@ public class SettingsSystemFragment extends Fragment {
             };
 
         new android.app.AlertDialog.Builder(requireContext())
-            .setTitle("选择悬浮地图应用")
+            .setTitle(title)
             .setSingleChoiceItems(adapter, checkedIndex, (dialog, which) -> {
                 String packageName = apps.get(which).activityInfo.packageName;
-                FloatingWindowManager.setMapPackage(requireContext(), packageName);
-                refreshFloatMapApp();
-                Toast.makeText(requireContext(), "已设置悬浮地图: " + packageName, Toast.LENGTH_SHORT).show();
+                listener.onAppSelected(packageName);
                 dialog.dismiss();
             })
             .setNegativeButton("取消", null)

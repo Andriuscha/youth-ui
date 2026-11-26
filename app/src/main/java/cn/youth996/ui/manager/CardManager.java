@@ -148,14 +148,35 @@ public class CardManager {
             e.printStackTrace();
         }
         
-        btnNavIcon.setOnClickListener(v -> openMapApp());
+        btnNavIcon.setOnClickListener(v -> {
+            if (tryOpenCardPip(false)) {
+                return;
+            }
+            openMapApp();
+        });
 
         btnNavHome.setOnClickListener(v -> naviGoHome());
 
         btnNavCompany.setOnClickListener(v -> naviGoCompany());
 
         navigationCard.setOnClickListener(v -> {
+            if (tryOpenCardPip(false)) {
+                return;
+            }
+            openMapApp();
         });
+    }
+
+    /**
+     * 小卡片点击：若已开启对应画中画模式，交给桌面以画中画打开
+     *
+     * @return true 表示已按画中画处理，调用方不再执行默认打开逻辑
+     */
+    private boolean tryOpenCardPip(boolean music) {
+        if (activity instanceof cn.youth996.ui.core.MainActivity) {
+            return ((cn.youth996.ui.core.MainActivity) activity).openCardPipIfNeeded(music);
+        }
+        return false;
     }
 
     // 高德车机版遥控协议（均在 com.autonavi.amapauto 上实测验证）：
@@ -245,6 +266,9 @@ public class CardManager {
         });
         
         musicCard.setOnClickListener(v -> {
+            if (tryOpenCardPip(true)) {
+                return;
+            }
             Toast.makeText(activity, "打开音乐应用", Toast.LENGTH_SHORT).show();
         });
     }
@@ -668,7 +692,12 @@ public class CardManager {
         if (btnNext != null) {
             btnNext.setOnClickListener(v -> manager.nextTrack());
         }
-        musicCard.setOnClickListener(v -> manager.openMusicApp());
+        musicCard.setOnClickListener(v -> {
+            if (tryOpenCardPip(true)) {
+                return;
+            }
+            manager.openMusicApp();
+        });
     }
     
     public void updateTirePressure(float fl, float fr, float rl, float rr) {
