@@ -208,6 +208,10 @@ public class MainActivity extends AppCompatActivity {
             getWindow().getDecorView().post(() -> openInPip(pipPackage));
         }
         initCardManager();
+        // 底部音乐小卡片接管真实播放控制（必须在 CardManager 创建后绑定）
+        if (cardManager != null && musicPlayerManager != null) {
+            cardManager.bindMusicCardControls(musicPlayerManager);
+        }
         initDefaultPinnedApps();
         loadInstalledApps();
         setupTimeUpdater();
@@ -686,11 +690,6 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        // 底部音乐卡片改为展示真实歌曲信息，控制按钮接管真实播放控制
-        if (cardManager != null) {
-            cardManager.bindMusicCardControls(musicPlayerManager);
-        }
-        
         Log.d("MainActivity", "Starting music listening...");
         musicPlayerManager.startListening();
         Log.d("MainActivity", "Music listening started");
