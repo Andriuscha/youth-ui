@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 画中画窗口右下角缩放手柄：三条斜线构成的抓手 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <path
+        android:pathData="M22,10 L10,22"
+        android:strokeColor="#B0FFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round" />
+
+    <path
+        android:pathData="M22,15 L15,22"
+        android:strokeColor="#B0FFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round" />
+
+    <path
+        android:pathData="M22,20 L20,22"
+        android:strokeColor="#B0FFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round" />
+</vector>

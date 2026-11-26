@@ -1,6 +1,8 @@
 package cn.youth996.ui.adapter;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -15,6 +17,8 @@ import java.util.List;
 
 import cn.youth996.ui.R;
 import cn.youth996.ui.core.AppInfo;
+import cn.youth996.ui.core.MainActivity;
+import cn.youth996.ui.core.PipDisplayManager;
 
 /**
  * 应用抽屉列表适配器
@@ -199,6 +203,16 @@ public class AppDrawerAdapter extends RecyclerView.Adapter<AppDrawerAdapter.AppV
                 if (appInfo.intent != null) {
                     // 启动应用
                     context.startActivity(appInfo.intent);
+                }
+            });
+            // 画中画打开：回到桌面并以小窗方式显示该应用
+            builder.setNeutralButton("画中画", (dialog, which) -> {
+                Intent intent = new Intent(context, MainActivity.class);
+                intent.putExtra(PipDisplayManager.EXTRA_PIP_PACKAGE, appInfo.packageName);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                context.startActivity(intent);
+                if (context instanceof Activity) {
+                    ((Activity) context).finish();
                 }
             });
             // 设置取消按钮

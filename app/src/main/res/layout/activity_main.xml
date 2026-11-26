@@ -242,54 +242,6 @@
                     android:visibility="gone">
                 </LinearLayout>
 
-                <!-- 画中画模式：仅保留结构以兼容 Java 端，默认 gone -->
-                <LinearLayout
-                    android:id="@+id/pip_mode_container"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:orientation="vertical"
-                    android:gravity="center"
-                    android:padding="12dp"
-                    android:visibility="gone">
-
-                    <FrameLayout
-                        android:id="@+id/pip_preview_frame"
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/card_background_transparent_rounded">
-
-                        <ImageView
-                            android:id="@+id/img_pip_icon"
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
-                            android:layout_gravity="center"
-                            android:src="@drawable/ic_nav_default"
-                            android:scaleType="fitCenter" />
-
-                        <TextView
-                            android:id="@+id/text_pip_status"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_gravity="bottom|center_horizontal"
-                            android:text="高德地图画中画"
-                            android:textSize="10sp"
-                            android:textColor="@color/dark_tech_accent"
-                            android:fontFamily="sans-serif-medium"
-                            android:layout_marginBottom="8dp" />
-                    </FrameLayout>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="画中画模式"
-                        android:textSize="11sp"
-                        android:textColor="@color/dark_tech_text"
-                        android:fontFamily="sans-serif-medium"
-                        android:layout_marginTop="8dp"
-                        android:alpha="0.7" />
-                </LinearLayout>
-
                 <!-- 导航模式：仅保留结构以兼容 Java 端，默认 gone -->
                 <LinearLayout
                     android:id="@+id/nav_mode_container"

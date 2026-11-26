@@ -1,0 +1,767 @@
+package cn.youth996.ui.core;
+
+import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.graphics.SurfaceTexture;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Base64;
+import android.util.DisplayMetrics;
+import android.util.Log;
+import android.view.LayoutInflater;
+import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.TextureView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import cn.youth996.ui.R;
+import cn.youth996.ui.adb.AdbEnhancedClient;
+
+/**
+ * 多画中画窗口管理器（与迪粉桌面同款实现）
+ *
+ * 实现思路：
+ *   1. 每个画中画应用创建独立的 VirtualDisplay（PRESENTATION 私有屏，无需录屏授权）
+ *   2. 用 TextureView 作为虚拟屏输出，画面零拷贝实时显示在桌面内的小窗卡片上
+ *   3. 通过本机 ADB shell 执行 {@code am start --display <id>} 把目标应用拉到虚拟屏
+ *   4. 触摸事件经 shell 侧 TouchServer 按 displayId 定向注入
+ *
+ * 相比旧 MediaProjection 方案：
+ *   - 不需要系统录屏授权弹窗
+ *   - 不受 Android 14 "一个 MediaProjection 只能创建一个虚拟屏" 限制，
+ *     可同时存在多个画中画窗口
+ *   - 画面直通 TextureView，无逐帧 Bitmap 拷贝
+ *
+ * 约束：需要 Android 13+（DisplayManager#createVirtualDisplay 公开 API），
+ * 且设备需开启 ADB 本机 5555 端口用于启动应用到虚拟屏。
+ */
+public final class PipDisplayManager {
+
+    private static final String TAG = "PipDisplayManager";
+
+    /** 外部通过 Intent 请求打开画中画时携带的包名 */
+    public static final String EXTRA_PIP_PACKAGE = "extra_pip_package";
+
+    /** 虚拟屏标志：注册为 presentation 屏即可承载应用窗口 */
+    private static final int VIRTUAL_DISPLAY_FLAGS = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION;
+
+    /** 窗口可缩放到的最小尺寸（dp） */
+    private static final int MIN_WIDTH_DP = 240;
+    private static final int MIN_HEIGHT_DP = 160;
+
+    private static final String TOUCH_JAR_ASSET = "pip_touch_server.jar";
+    private static final String TOUCH_JAR_REMOTE = "/data/local/tmp/pip_touch_server.jar";
+    private static final String TOUCH_LOG_REMOTE = "/data/local/tmp/pip_touch.log";
+    /** 排除 shell 自身（命令行含 TouchServer 字样时 pkill -f 会误杀） */
+    private static final String KILL_TOUCH_SERVER_CMD =
+            "for p in $(pgrep -f 'cn.youth996.pip.TouchServe[r]'); do [ $p -ne $$ ] && kill $p 2>/dev/null; done";
+
+    private static PipDisplayManager sInstance;
+
+    public static synchronized PipDisplayManager get() {
+        if (sInstance == null) {
+            sInstance = new PipDisplayManager();
+        }
+        return sInstance;
+    }
+
+    private final Map<String, Session> sessions = new LinkedHashMap<>();
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+
+    private Activity host;
+    private FrameLayout layer;
+    private boolean layerOwned;
+    private Context appContext;
+    private boolean touchServerReady;
+
+    private PipDisplayManager() {
+    }
+
+    /**
+     * 绑定宿主桌面 Activity 与浮层容器
+     */
+    public void attach(Activity activity, FrameLayout overlay) {
+        if (activity == null) {
+            return;
+        }
+        if (host == activity && layer == overlay) {
+            return;
+        }
+        if (host != null && host != activity) {
+            releaseAllInternal(false);
+        }
+        host = activity;
+        layer = overlay;
+        layerOwned = false;
+        appContext = activity.getApplicationContext();
+    }
+
+    /**
+     * 是否已有某个应用的画中画窗口在显示
+     */
+    public boolean isShowing(String packageName) {
+        Session session = sessions.get(packageName);
+        return session != null && session.card != null;
+    }
+
+    /**
+     * 打开指定应用的画中画窗口（支持同时打开多个不同应用）
+     *
+     * @return true 表示窗口已创建
+     */
+    public boolean show(Activity activity, String packageName) {
+        if (activity == null || packageName == null || packageName.isEmpty()) {
+            return false;
+        }
+        ensureAttached(activity);
+        if (layer == null) {
+            Log.w(TAG, "画中画浮层不可用");
+            return false;
+        }
+
+        Session existing = sessions.get(packageName);
+        if (existing != null && existing.card != null) {
+            layer.bringChildToFront(existing.card);
+            return true;
+        }
+
+        ComponentName component = resolveLaunchComponent(packageName);
+        if (component == null) {
+            toast("该应用无法以画中画打开");
+            return false;
+        }
+
+        Session session = existing;
+        if (session == null) {
+            session = new Session(packageName, component.flattenToShortString());
+            applyDefaultBounds(session);
+            sessions.put(packageName, session);
+        }
+
+        createCard(session);
+        if (session.display == null && !createDisplay(session)) {
+            removeCard(session);
+            return false;
+        }
+        attachSurface(session);
+        launchOnDisplay(session);
+        ensureTouchServer();
+        Log.i(TAG, "画中画已打开: " + packageName + " display=" + session.displayId);
+        return true;
+    }
+
+    /**
+     * 关闭画中画窗口
+     *
+     * 与迪粉桌面一致：仅解绑画面并移除窗口，虚拟屏与应用任务保留，
+     * 再次打开可立即恢复（应用在虚拟屏中继续运行，不占用主屏）。
+     */
+    public void hide(String packageName) {
+        Session session = sessions.get(packageName);
+        if (session == null) {
+            return;
+        }
+        detachSurface(session);
+        removeCard(session);
+        Log.i(TAG, "画中画已隐藏: " + packageName);
+    }
+
+    /**
+     * 释放全部画中画资源（桌面销毁时调用）
+     */
+    public void releaseAll() {
+        releaseAllInternal(true);
+    }
+
+    private void releaseAllInternal(boolean killTouchServer) {
+        for (Session session : new ArrayList<>(sessions.values())) {
+            detachSurface(session);
+            removeCard(session);
+            releaseDisplay(session);
+        }
+        sessions.clear();
+        PipTouchClient.get().close();
+        if (killTouchServer && appContext != null) {
+            runShell(KILL_TOUCH_SERVER_CMD, null);
+        }
+        touchServerReady = false;
+        if (layer != null && layerOwned && layer.getParent() instanceof ViewGroup) {
+            ((ViewGroup) layer.getParent()).removeView(layer);
+        }
+        layer = null;
+        layerOwned = false;
+        host = null;
+    }
+
+    // ==================== 视图与虚拟屏 ====================
+
+    private void ensureAttached(Activity activity) {
+        if (host == activity && layer != null) {
+            return;
+        }
+        host = activity;
+        appContext = activity.getApplicationContext();
+        if (layer == null) {
+            ViewGroup content = activity.findViewById(android.R.id.content);
+            layer = new FrameLayout(activity);
+            layer.setClipChildren(false);
+            layer.setClipToPadding(false);
+            content.addView(layer, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            layerOwned = true;
+        }
+    }
+
+    private void applyDefaultBounds(Session session) {
+        DisplayMetrics metrics = host.getResources().getDisplayMetrics();
+        int width = (int) (metrics.widthPixels * 0.34f);
+        width = Math.max(dp(360), Math.min(width, (int) (metrics.widthPixels * 0.55f)));
+        int height = (int) (width * 0.62f);
+        session.width = width;
+        session.height = height;
+        session.dpi = metrics.densityDpi;
+
+        int step = dp(28);
+        int index = sessions.size();
+        session.x = Math.max(0, metrics.widthPixels - width - dp(24) - (index % 3) * step);
+        session.y = dp(48) + (index % 4) * step;
+    }
+
+    private boolean createDisplay(Session session) {
+        try {
+            DisplayManager displayManager =
+                    (DisplayManager) host.getSystemService(Context.DISPLAY_SERVICE);
+            VirtualDisplay display = displayManager.createVirtualDisplay(
+                    "youth_pip_" + session.packageName,
+                    session.width, session.height, session.dpi,
+                    null, VIRTUAL_DISPLAY_FLAGS);
+            if (display == null || display.getDisplay() == null) {
+                Log.e(TAG, "创建虚拟屏失败");
+                toast("画中画启动失败：虚拟屏创建失败");
+                return false;
+            }
+            session.display = display;
+            session.displayId = display.getDisplay().getDisplayId();
+            Log.i(TAG, "虚拟屏已创建: display=" + session.displayId
+                    + " " + session.width + "x" + session.height);
+            return true;
+        } catch (Throwable e) {
+            // Android 13 以下该方法为隐藏 API，可能被系统拦截（NoSuchMethodError / SecurityException）
+            Log.e(TAG, "创建虚拟屏异常: " + e, e);
+            toast("画中画启动失败：当前系统不支持虚拟屏");
+            return false;
+        }
+    }
+
+    private void createCard(Session session) {
+        View card = LayoutInflater.from(host).inflate(R.layout.layout_pip_card, layer, false);
+        ImageView icon = card.findViewById(R.id.pip_card_icon);
+        TextView title = card.findViewById(R.id.pip_card_title);
+        TextView close = card.findViewById(R.id.pip_card_close);
+        View header = card.findViewById(R.id.pip_card_header);
+        View resize = card.findViewById(R.id.pip_card_resize);
+        TextureView textureView = card.findViewById(R.id.pip_card_texture);
+
+        PackageManager pm = appContext.getPackageManager();
+        try {
+            icon.setImageDrawable(pm.getApplicationIcon(session.packageName));
+        } catch (Exception ignored) {
+        }
+        try {
+            ApplicationInfo info = pm.getApplicationInfo(session.packageName, 0);
+            title.setText(pm.getApplicationLabel(info));
+        } catch (Exception e) {
+            title.setText(session.packageName);
+        }
+
+        FrameLayout.LayoutParams params =
+                new FrameLayout.LayoutParams(session.width, session.height);
+        params.leftMargin = session.x;
+        params.topMargin = session.y;
+        layer.addView(card, params);
+        layer.bringChildToFront(card);
+
+        session.card = card;
+        session.textureView = textureView;
+
+        close.setOnClickListener(v -> hide(session.packageName));
+        setupDrag(session, header);
+        setupResize(session, resize);
+        textureView.setOnTouchListener((v, event) -> {
+            forwardTouch(session, event);
+            return true;
+        });
+        textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override
+            public void onSurfaceTextureAvailable(SurfaceTexture surfaceTexture, int width, int height) {
+                attachSurface(session);
+            }
+
+            @Override
+            public void onSurfaceTextureSizeChanged(SurfaceTexture surfaceTexture, int width, int height) {
+                surfaceTexture.setDefaultBufferSize(session.width, session.height);
+            }
+
+            @Override
+            public boolean onSurfaceTextureDestroyed(SurfaceTexture surfaceTexture) {
+                detachSurface(session);
+                return true;
+            }
+
+            @Override
+            public void onSurfaceTextureUpdated(SurfaceTexture surfaceTexture) {
+            }
+        });
+        attachSurface(session);
+    }
+
+    private void attachSurface(Session session) {
+        if (session.display == null || session.textureView == null) {
+            return;
+        }
+        SurfaceTexture surfaceTexture = session.textureView.getSurfaceTexture();
+        if (surfaceTexture == null) {
+            return;
+        }
+        try {
+            surfaceTexture.setDefaultBufferSize(session.width, session.height);
+            if (session.surface != null) {
+                session.display.setSurface(null);
+                session.surface.release();
+            }
+            session.surface = new Surface(surfaceTexture);
+            session.display.setSurface(session.surface);
+        } catch (Exception e) {
+            Log.e(TAG, "绑定虚拟屏画面失败: " + e.getMessage());
+        }
+    }
+
+    private void detachSurface(Session session) {
+        try {
+            if (session.display != null) {
+                session.display.setSurface(null);
+            }
+        } catch (Exception ignored) {
+        }
+        if (session.surface != null) {
+            try {
+                session.surface.release();
+            } catch (Exception ignored) {
+            }
+            session.surface = null;
+        }
+    }
+
+    private void removeCard(Session session) {
+        if (session.card != null && layer != null) {
+            layer.removeView(session.card);
+        }
+        session.card = null;
+        session.textureView = null;
+    }
+
+    private void releaseDisplay(Session session) {
+        if (session.display != null) {
+            try {
+                session.display.release();
+            } catch (Exception ignored) {
+            }
+        }
+        session.display = null;
+        session.displayId = -1;
+    }
+
+    private void setupDrag(Session session, View handle) {
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            private float downRawX;
+            private float downRawY;
+            private int startLeft;
+            private int startTop;
+
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                if (session.card == null) {
+                    return false;
+                }
+                FrameLayout.LayoutParams params =
+                        (FrameLayout.LayoutParams) session.card.getLayoutParams();
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downRawX = event.getRawX();
+                        downRawY = event.getRawY();
+                        startLeft = params.leftMargin;
+                        startTop = params.topMargin;
+                        if (layer != null) {
+                            layer.bringChildToFront(session.card);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        int maxLeft = Math.max(0, layer.getWidth() - session.width);
+                        int maxTop = Math.max(0, layer.getHeight() - session.height);
+                        params.leftMargin = clamp(
+                                startLeft + (int) (event.getRawX() - downRawX), 0, maxLeft);
+                        params.topMargin = clamp(
+                                startTop + (int) (event.getRawY() - downRawY), 0, maxTop);
+                        session.card.setLayoutParams(params);
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        session.x = params.leftMargin;
+                        session.y = params.topMargin;
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
+    /**
+     * 右下角手柄拖拽缩放窗口，松手时同步调整虚拟屏分辨率
+     */
+    private void setupResize(Session session, View handle) {
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            private float downRawX;
+            private float downRawY;
+            private int startWidth;
+            private int startHeight;
+
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                if (session.card == null) {
+                    return false;
+                }
+                FrameLayout.LayoutParams params =
+                        (FrameLayout.LayoutParams) session.card.getLayoutParams();
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downRawX = event.getRawX();
+                        downRawY = event.getRawY();
+                        startWidth = params.width;
+                        startHeight = params.height;
+                        if (layer != null) {
+                            layer.bringChildToFront(session.card);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        // 缩放上限为浮层剩余空间，保证窗口始终完整可见
+                        int maxWidth = Math.max(dp(MIN_WIDTH_DP),
+                                layer.getWidth() - params.leftMargin);
+                        int maxHeight = Math.max(dp(MIN_HEIGHT_DP),
+                                layer.getHeight() - params.topMargin);
+                        params.width = clamp(
+                                startWidth + (int) (event.getRawX() - downRawX),
+                                dp(MIN_WIDTH_DP), maxWidth);
+                        params.height = clamp(
+                                startHeight + (int) (event.getRawY() - downRawY),
+                                dp(MIN_HEIGHT_DP), maxHeight);
+                        session.card.setLayoutParams(params);
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        session.width = params.width;
+                        session.height = params.height;
+                        resizeDisplay(session);
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
+    /**
+     * 窗口尺寸变化后同步虚拟屏分辨率与画面缓冲尺寸
+     */
+    private void resizeDisplay(Session session) {
+        try {
+            SurfaceTexture surfaceTexture =
+                    session.textureView != null ? session.textureView.getSurfaceTexture() : null;
+            if (surfaceTexture != null) {
+                surfaceTexture.setDefaultBufferSize(session.width, session.height);
+            }
+            if (session.display != null) {
+                session.display.resize(session.width, session.height, session.dpi);
+            }
+            Log.i(TAG, "画中画尺寸已调整: " + session.packageName
+                    + " " + session.width + "x" + session.height);
+        } catch (Exception e) {
+            Log.e(TAG, "调整虚拟屏尺寸失败: " + e.getMessage());
+        }
+    }
+
+    private void forwardTouch(Session session, MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_MOVE
+                && action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) {
+            return;
+        }
+        float x = event.getX();
+        float y = event.getY();
+        View view = session.textureView;
+        if (view != null && view.getWidth() > 0 && view.getHeight() > 0
+                && (view.getWidth() != session.width || view.getHeight() != session.height)) {
+            x *= (float) session.width / view.getWidth();
+            y *= (float) session.height / view.getHeight();
+        }
+        PipTouchClient.get().send(session.displayId, action, x, y);
+    }
+
+    // ==================== 启动应用到虚拟屏 ====================
+
+    private ComponentName resolveLaunchComponent(String packageName) {
+        try {
+            Intent intent = appContext.getPackageManager().getLaunchIntentForPackage(packageName);
+            return intent != null ? intent.getComponent() : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void launchOnDisplay(Session session) {
+        if (session.displayId < 0) {
+            return;
+        }
+        String command = "am start --display " + session.displayId
+                + " -n " + session.component + " > /dev/null 2>&1"
+                + "; " + buildWatchdogCommand(session.packageName, session.displayId);
+        Log.i(TAG, "启动应用到虚拟屏: " + session.component + " -> display " + session.displayId);
+        runShell(command, error -> toast("画中画启动失败，请确认已开启本机 ADB 端口"));
+    }
+
+    /**
+     * 轮询看守任务：应用内部跳转可能把任务带回主屏，持续拉回虚拟屏
+     */
+    private static String buildWatchdogCommand(String packageName, int displayId) {
+        return "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 1"
+                + "; SID=$(am stack list | grep -B2 '" + packageName + "/' | grep RootTask | tail -1"
+                + " | sed 's/.*id=\\([0-9]*\\).*/\\1/')"
+                + "; if [ -n \"$SID\" ]; then"
+                + " CUR=$(am stack list | grep \"RootTask id=$SID \" | grep -o 'displayId=[0-9]*' | sed 's/displayId=//')"
+                + "; if [ \"$CUR\" != \"" + displayId + "\" ]; then am display move-stack $SID " + displayId
+                + " > /dev/null 2>&1; echo PIP_MOVED_$SID; fi"
+                + "; fi; done; echo PIP_WATCH_DONE";
+    }
+
+    // ==================== shell 触摸服务 ====================
+
+    /**
+     * 确保 shell 侧触摸服务已运行（一个进程服务所有虚拟屏）
+     */
+    private void ensureTouchServer() {
+        io.execute(() -> {
+            if (touchServerReady) {
+                return;
+            }
+            try {
+                String running = runShellSync("pgrep -f 'cn.youth996.pip.TouchServe[r]'; echo END");
+                if (hasPid(running)) {
+                    Log.i(TAG, "触摸服务已在运行");
+                    touchServerReady = true;
+                    return;
+                }
+
+                byte[] jarBytes = readAsset(TOUCH_JAR_ASSET);
+                String remoteMd5 = runShellSync("md5sum " + TOUCH_JAR_REMOTE + " 2>/dev/null; echo END");
+                boolean jarReady = remoteMd5 != null && remoteMd5.trim().startsWith(md5Hex(jarBytes));
+                if (!jarReady) {
+                    String base64 = Base64.encodeToString(jarBytes, Base64.NO_WRAP);
+                    final int chunkSize = 900;
+                    for (int i = 0; i < base64.length(); i += chunkSize) {
+                        String part = base64.substring(i, Math.min(i + chunkSize, base64.length()));
+                        String redirect = (i == 0) ? ">" : ">>";
+                        runShellSync("echo -n " + part + " " + redirect
+                                + " /data/local/tmp/pip_touch.b64; echo OK");
+                    }
+                    runShellSync("base64 -d /data/local/tmp/pip_touch.b64 > " + TOUCH_JAR_REMOTE
+                            + "; rm -f /data/local/tmp/pip_touch.b64; echo PIP_TOUCH_PUSHED");
+                } else {
+                    Log.i(TAG, "触摸服务 jar 未变化，跳过推送");
+                }
+
+                // 注意：kill 与 start 必须分两条命令执行，
+                // 否则 pgrep -f 会匹配到同一条命令里的启动参数而误杀当前 shell
+                runShellSync(KILL_TOUCH_SERVER_CMD + "; echo PIP_TOUCH_KILLED");
+                // setsid 让服务脱离 adb shell 会话，避免连接关闭时被系统连带杀掉；
+                // sleep 给 app_process 留出初始化时间，避免 shell 立即退出导致进程被回收
+                runShellSync("CLASSPATH=" + TOUCH_JAR_REMOTE
+                        + " setsid app_process /system/bin cn.youth996.pip.TouchServer"
+                        + " > " + TOUCH_LOG_REMOTE + " 2>&1 < /dev/null & sleep 1; echo PIP_TOUCH_STARTED");
+                PipTouchClient.get().close();
+                touchServerReady = true;
+                Log.i(TAG, "触摸服务已下发启动");
+            } catch (Exception e) {
+                Log.e(TAG, "触摸服务部署失败: " + e.getMessage());
+            }
+        });
+    }
+
+    private static boolean hasPid(String output) {
+        if (output == null) {
+            return false;
+        }
+        int end = output.indexOf("END");
+        return end > 0 && output.substring(0, end).trim().length() > 0;
+    }
+
+    private static String md5Hex(byte[] data) throws Exception {
+        byte[] digest = MessageDigest.getInstance("MD5").digest(data);
+        StringBuilder builder = new StringBuilder(digest.length * 2);
+        for (byte b : digest) {
+            builder.append(String.format("%02x", b));
+        }
+        return builder.toString();
+    }
+
+    private byte[] readAsset(String name) throws Exception {
+        InputStream in = appContext.getAssets().open(name);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = in.read(buffer)) > 0) {
+            out.write(buffer, 0, read);
+        }
+        in.close();
+        return out.toByteArray();
+    }
+
+    private String runShellSync(String command) throws Exception {
+        final CountDownLatch latch = new CountDownLatch(1);
+        final String[] output = new String[1];
+        try {
+            AdbEnhancedClient client = new AdbEnhancedClient(appContext, "127.0.0.1", 5555);
+            client.runShellCommand(command, new AdbEnhancedClient.AdbEnhancedCallback() {
+                @Override
+                public void onConnectionSuccess() {
+                }
+
+                @Override
+                public void onConnectionFailed(String error) {
+                    latch.countDown();
+                }
+
+                @Override
+                public void onCommandExecuted(boolean success, String out) {
+                    output[0] = out;
+                    latch.countDown();
+                }
+
+                @Override
+                public void onPermissionGranted(String permission) {
+                }
+
+                @Override
+                public void onPermissionDenied(String permission, String reason) {
+                }
+            });
+        } catch (Exception e) {
+            latch.countDown();
+        }
+        latch.await(15, TimeUnit.SECONDS);
+        return output[0];
+    }
+
+    private interface ShellErrorListener {
+        void onError(String error);
+    }
+
+    private void runShell(String command, ShellErrorListener errorListener) {
+        try {
+            AdbEnhancedClient client = new AdbEnhancedClient(appContext, "127.0.0.1", 5555);
+            client.runShellCommand(command, new AdbEnhancedClient.AdbEnhancedCallback() {
+                @Override
+                public void onConnectionSuccess() {
+                }
+
+                @Override
+                public void onConnectionFailed(String error) {
+                    Log.e(TAG, "ADB 连接失败: " + error);
+                    if (errorListener != null) {
+                        main.post(() -> errorListener.onError(error));
+                    }
+                }
+
+                @Override
+                public void onCommandExecuted(boolean success, String output) {
+                    Log.i(TAG, "shell 结果: success=" + success + ", output=" + output);
+                }
+
+                @Override
+                public void onPermissionGranted(String permission) {
+                }
+
+                @Override
+                public void onPermissionDenied(String permission, String reason) {
+                }
+            });
+        } catch (Exception e) {
+            Log.e(TAG, "执行 shell 失败: " + e.getMessage());
+        }
+    }
+
+    // ==================== 工具 ====================
+
+    private int dp(int value) {
+        return (int) (value * host.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private static int clamp(int value, int min, int max) {
+        if (value < min) {
+            return min;
+        }
+        return Math.min(value, max);
+    }
+
+    private void toast(String message) {
+        main.post(() -> {
+            if (host != null) {
+                Toast.makeText(host, message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private static final class Session {
+        final String packageName;
+        final String component;
+        int width;
+        int height;
+        int x;
+        int y;
+        int dpi;
+        int displayId = -1;
+        VirtualDisplay display;
+        Surface surface;
+        View card;
+        TextureView textureView;
+
+        Session(String packageName, String component) {
+            this.packageName = packageName;
+            this.component = component;
+        }
+    }
+}

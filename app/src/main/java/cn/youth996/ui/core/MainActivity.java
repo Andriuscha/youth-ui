@@ -114,22 +114,16 @@ public class MainActivity extends AppCompatActivity {
     // 导航预览组件声明
     private View navModeContainer;
     private View drivingModeContainer;
-    private View pipModeContainer;
-    private ImageView imgPipIcon;
-    private TextView textPipStatus;
-    private FrameLayout pipPreviewFrame;
     
     // 高德地图悬浮窗检测（主包名在系统设置-地图设置中可配置）
     private static final String AMAP_STANDALONE_PACKAGE = "com.autonavi.map";
     private static final String AMAP_FLOAT_WINDOW_ACTIVITY = "com.autonavi.auto.ui.SplashActivity";
     private boolean isAutoNaviFloating = false;
-    private boolean isAutoNaviPipMode = false;
     private Runnable navMonitorRunnable;
     
-    // 画中画模式常量
+    // 导航模式常量
     private static final int MODE_DRIVING = 0;
     private static final int MODE_NAVIGATION = 1;
-    private static final int MODE_PIP = 2;
     private int currentNavMode = MODE_DRIVING;
 
     // ==================== 空调状态 ====================
@@ -202,6 +196,13 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         initViews();
+        // 绑定多画中画管理器（画中画浮层挂在桌面根容器上）
+        PipDisplayManager.get().attach(this, desktopContainer);
+        // 应用抽屉长按“画中画”进入时，可能冷启动直接携带包名
+        String pipPackage = getIntent().getStringExtra(PipDisplayManager.EXTRA_PIP_PACKAGE);
+        if (pipPackage != null) {
+            getWindow().getDecorView().post(() -> openInPip(pipPackage));
+        }
         initCardManager();
         initDefaultPinnedApps();
         loadInstalledApps();
@@ -343,21 +344,6 @@ public class MainActivity extends AppCompatActivity {
             }
             return;
         }
-        if (requestCode == cn.youth996.ui.core.PipVirtualDisplayManager.REQUEST_MEDIA_PROJECTION) {
-            // 画中画屏幕捕获授权结果：授权成功后重试内嵌显示
-            if (cn.youth996.ui.core.PipVirtualDisplayManager.onProjectionResult(this, resultCode, data)) {
-                if (pipPreviewFrame != null) {
-                    cn.youth996.ui.core.PipVirtualDisplayManager.showPipMap(this, pipPreviewFrame);
-                    refreshFloatingMapButtonIcon();
-                    Toast.makeText(this, "画中画地图已显示", Toast.LENGTH_SHORT).show();
-                }
-            } else {
-                if (pipModeContainer != null) {
-                    pipModeContainer.setVisibility(View.GONE);
-                }
-                Toast.makeText(this, "未获得屏幕捕获授权，无法使用画中画", Toast.LENGTH_SHORT).show();
-            }
-        }
     }
 
     /**
@@ -429,10 +415,6 @@ public class MainActivity extends AppCompatActivity {
         // 初始化导航预览组件（需要在initCenterArea之前）
         navModeContainer = findViewById(R.id.nav_mode_container);
         drivingModeContainer = findViewById(R.id.driving_mode_container);
-        pipModeContainer = findViewById(R.id.pip_mode_container);
-        imgPipIcon = findViewById(R.id.img_pip_icon);
-        textPipStatus = findViewById(R.id.text_pip_status);
-        pipPreviewFrame = findViewById(R.id.pip_preview_frame);
         
         // 初始化中间区域组件
         initCenterArea();
@@ -645,21 +627,8 @@ public class MainActivity extends AppCompatActivity {
                     Toast.makeText(this, "打开高德地图", Toast.LENGTH_SHORT).show();
                     launchAmapNavigation();
                     break;
-                case MODE_PIP:
-                    Toast.makeText(this, "切换到高德地图", Toast.LENGTH_SHORT).show();
-                    bringAmapToFront();
-                    break;
             }
         });
-        
-        if (pipPreviewFrame != null) {
-            pipPreviewFrame.setOnClickListener(v -> {
-                if (currentNavMode == MODE_PIP) {
-                    Toast.makeText(this, "切换到高德地图", Toast.LENGTH_SHORT).show();
-                    bringAmapToFront();
-                }
-            });
-        }
         
         btnPreviousCenter.setOnClickListener(v -> {
             if (musicPlayerManager.hasActiveMusic()) {
@@ -914,12 +883,10 @@ public class MainActivity extends AppCompatActivity {
                         if (packageName.equals(getMapPackage()) || packageName.equals(AMAP_STANDALONE_PACKAGE)) {
                             Log.d(TAG, "高德地图已切换到前台");
                             isAutoNaviFloating = true;
-                            checkAmapPipMode(className);
                         } else {
                             if (isAutoNaviFloating) {
                                 Log.d(TAG, "高德地图已切换到后台");
                                 isAutoNaviFloating = false;
-                                isAutoNaviPipMode = false;
                             }
                         }
                     }
@@ -954,128 +921,13 @@ public class MainActivity extends AppCompatActivity {
      */
     private void checkAutoNaviFloating() {
         String topPackage = getTopPackageName();
-        
+
         boolean isAmapRunning = topPackage != null &&
             (topPackage.equals(getMapPackage()) || topPackage.equals(AMAP_STANDALONE_PACKAGE));
-        
-        if (isAmapRunning != isAutoNaviFloating || isAmapRunning) {
-            isAutoNaviFloating = isAmapRunning;
-            
-            runOnUiThread(() -> {
-                if (isAmapRunning) {
-                    checkAmapPipMode();
-                }
-            });
-        }
-    }
-    
-    /**
-     * 检测高德地图是否为画中画模式
-     */
-    private void checkAmapPipMode() {
-        try {
-            android.app.ActivityManager activityManager = 
-                (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
-            
-            if (activityManager != null) {
-                List<android.app.ActivityManager.RunningTaskInfo> runningTasks = 
-                    activityManager.getRunningTasks(10);
-                
-                boolean foundAmap = false;
-                boolean isPipMode = false;
-                
-                for (android.app.ActivityManager.RunningTaskInfo taskInfo : runningTasks) {
-                    if (taskInfo.topActivity != null) {
-                        String packageName = taskInfo.topActivity.getPackageName();
-                        String activityName = taskInfo.topActivity.getClassName();
-                        
-                        if (packageName.equals(getMapPackage()) ||
-                            packageName.equals(AMAP_STANDALONE_PACKAGE)) {
 
-                            foundAmap = true;
-                            
-                            if (activityName.contains("pip") || 
-                                activityName.contains("Pip") ||
-                                activityName.contains("PIP") ||
-                                activityName.contains("picture_in_picture") ||
-                                activityName.contains("float") ||
-                                activityName.contains("Float") ||
-                                activityName.contains("小窗") ||
-                                activityName.contains("悬浮")) {
-                                
-                                isPipMode = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                
-                if (foundAmap) {
-                    if (isPipMode && !isAutoNaviPipMode) {
-                        isAutoNaviPipMode = true;
-                        switchToPipMode();
-                        Log.d(TAG, "检测到高德地图画中画模式");
-                    } else if (!isPipMode) {
-                        if (isAutoNaviPipMode) {
-                            isAutoNaviPipMode = false;
-                            switchToNavigationMode();
-                            Log.d(TAG, "检测到高德地图普通模式");
-                        }
-                    }
-                } else {
-                    if (isAutoNaviPipMode) {
-                        isAutoNaviPipMode = false;
-                        switchToNavigationMode();
-                        Log.d(TAG, "高德地图未运行");
-                    }
-                }
-            }
-        } catch (SecurityException e) {
-            Log.w(TAG, "无法检测画中画模式: " + e.getMessage());
-            switchToNavigationMode();
-        } catch (Exception e) {
-            Log.e(TAG, "检测画中画模式时出错: " + e.getMessage());
-            switchToNavigationMode();
-        }
+        isAutoNaviFloating = isAmapRunning;
     }
-    
-    /**
-     * 根据Activity类名检测高德地图是否为画中画模式（无障碍服务版本）
-     */
-    private void checkAmapPipMode(String className) {
-        if (className == null || className.isEmpty()) {
-            Log.d(TAG, "Activity类名为空");
-            return;
-        }
-        
-        Log.d(TAG, "检测画中画模式: " + className);
-        
-        if (className.contains("pip") || 
-            className.contains("Pip") ||
-            className.contains("PIP") ||
-            className.contains("picture_in_picture") ||
-            className.contains("float") ||
-            className.contains("Float") ||
-            className.contains("小窗") ||
-            className.contains("悬浮")) {
-            
-            if (!isAutoNaviPipMode) {
-                isAutoNaviPipMode = true;
-                runOnUiThread(() -> switchToPipMode());
-                Log.d(TAG, "检测到高德地图画中画模式（无障碍）");
-            }
-        } else {
-            if (isAutoNaviPipMode) {
-                isAutoNaviPipMode = false;
-                runOnUiThread(() -> switchToNavigationMode());
-                Log.d(TAG, "高德地图切换到普通模式（无障碍）");
-            } else {
-                runOnUiThread(() -> switchToNavigationMode());
-                Log.d(TAG, "高德地图已启动（无障碍）");
-            }
-        }
-    }
-    
+
     /**
      * 获取用户配置的悬浮地图包名（系统设置-地图设置中选择）
      */
@@ -1185,39 +1037,15 @@ public class MainActivity extends AppCompatActivity {
         if (currentNavMode == MODE_NAVIGATION) {
             return;
         }
-        
-        if (navModeContainer != null && drivingModeContainer != null && pipModeContainer != null) {
+
+        if (navModeContainer != null && drivingModeContainer != null) {
             navModeContainer.setVisibility(View.VISIBLE);
             drivingModeContainer.setVisibility(View.GONE);
-            pipModeContainer.setVisibility(View.GONE);
-            
+
             currentNavMode = MODE_NAVIGATION;
         }
     }
-    
-    /**
-     * 切换到画中画模式（高德地图画中画模式）
-     */
-    private void switchToPipMode() {
-        if (currentNavMode == MODE_PIP) {
-            return;
-        }
-        
-        if (navModeContainer != null && drivingModeContainer != null && pipModeContainer != null) {
-            navModeContainer.setVisibility(View.GONE);
-            drivingModeContainer.setVisibility(View.GONE);
-            pipModeContainer.setVisibility(View.VISIBLE);
-            
-            if (textPipStatus != null) {
-                textPipStatus.setText("高德地图画中画");
-            }
-            
-            currentNavMode = MODE_PIP;
-            
-            Log.d(TAG, "已切换到画中画模式");
-        }
-    }
-    
+
     /**
      * 启动高德地图导航
      */
@@ -1242,46 +1070,6 @@ public class MainActivity extends AppCompatActivity {
         } catch (Exception e) {
             Log.e(TAG, "启动高德地图失败: " + e.getMessage());
             Toast.makeText(this, "启动高德地图失败", Toast.LENGTH_SHORT).show();
-        }
-    }
-    
-    /**
-     * 将高德地图切换到前台
-     */
-    private void bringAmapToFront() {
-        try {
-            android.app.ActivityManager activityManager = 
-                (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
-            
-            if (activityManager != null) {
-                List<android.app.ActivityManager.RunningTaskInfo> runningTasks = 
-                    activityManager.getRunningTasks(1);
-                
-                for (android.app.ActivityManager.RunningTaskInfo taskInfo : runningTasks) {
-                    if (taskInfo.topActivity != null) {
-                        String packageName = taskInfo.topActivity.getPackageName();
-                        
-                        if (packageName.equals(getMapPackage()) ||
-                            packageName.equals(AMAP_STANDALONE_PACKAGE)) {
-
-                            activityManager.moveTaskToFront(
-                                taskInfo.id, 
-                                android.app.ActivityManager.MOVE_TASK_WITH_HOME
-                            );
-                            Log.d(TAG, "已将高德地图切换到前台");
-                            return;
-                        }
-                    }
-                }
-                
-                launchAmapNavigation();
-            }
-        } catch (SecurityException e) {
-            Log.w(TAG, "无法切换高德地图到前台: " + e.getMessage());
-            launchAmapNavigation();
-        } catch (Exception e) {
-            Log.e(TAG, "切换高德地图到前台失败: " + e.getMessage());
-            launchAmapNavigation();
         }
     }
     
@@ -1636,13 +1424,22 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * 以画中画小窗打开应用
+     */
+    private void openInPip(String packageName) {
+        PipDisplayManager.get().show(this, packageName);
+    }
+
     private void showIconOptions(AppInfo appInfo) {
         android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this);
         builder.setTitle(appInfo.label);
-        builder.setItems(new String[]{"打开", "从桌面移除"}, (dialog, which) -> {
+        builder.setItems(new String[]{"打开", "画中画打开", "从桌面移除"}, (dialog, which) -> {
             if (which == 0) {
                 launchApp(appInfo);
             } else if (which == 1) {
+                openInPip(appInfo.packageName);
+            } else if (which == 2) {
                 desktopIcons.remove(appInfo);
                 displayDesktopIcons();
             }
@@ -1957,7 +1754,7 @@ public class MainActivity extends AppCompatActivity {
         ImageView img = findViewById(R.id.img_floating_state_icon);
         if (img == null) return;
         if (cn.youth996.ui.core.FloatingWindowManager.isAmapFloatShowing()
-                || cn.youth996.ui.core.PipVirtualDisplayManager.isShowing()) {
+                || PipDisplayManager.get().isShowing(getMapPackage())) {
             loadImageFromAssets("webui/img/navbar/sys_nav_bar_guanbi.png", img);
         } else {
             loadImageFromAssets("webui/img/navbar/sys_nav_bar_xuanfu.png", img);
@@ -1965,18 +1762,18 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 切换内嵌画中画地图（画中画模式下 taskbar 地图按钮的行为）
+     * 切换地图画中画窗口（画中画模式下 taskbar 地图按钮的行为）
      *
-     * 将地图 App 启动到 VirtualDisplay，画面直接渲染进左侧 pip 卡片容器。
+     * 使用 VirtualDisplay + TextureView 在桌面内渲染地图应用，
+     * 与其它应用的画中画窗口可同时存在。
      */
     private void toggleEmbeddedPipMap() {
-        if (cn.youth996.ui.core.PipVirtualDisplayManager.isShowing()) {
+        String mapPackage = getMapPackage();
+        if (PipDisplayManager.get().isShowing(mapPackage)) {
             Log.i(TAG, "【画中画】点击关闭");
-            cn.youth996.ui.core.PipVirtualDisplayManager.hidePipMap(this);
-            if (pipModeContainer != null) {
-                pipModeContainer.setVisibility(View.GONE);
-            }
+            PipDisplayManager.get().hide(mapPackage);
             Toast.makeText(this, "画中画地图已关闭", Toast.LENGTH_SHORT).show();
+            refreshFloatingMapButtonIcon();
             return;
         }
 
@@ -1985,37 +1782,19 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "请先安装高德地图车机版", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (pipModeContainer == null || pipPreviewFrame == null) {
-            Toast.makeText(this, "画中画容器不可用", Toast.LENGTH_SHORT).show();
-            return;
+        if (PipDisplayManager.get().show(this, mapPackage)) {
+            Toast.makeText(this, "画中画地图已显示", Toast.LENGTH_SHORT).show();
         }
-        // 显示画中画卡片容器，隐藏占位图标与文字
-        if (navModeContainer != null) navModeContainer.setVisibility(View.GONE);
-        if (drivingModeContainer != null) drivingModeContainer.setVisibility(View.GONE);
-        pipModeContainer.setVisibility(View.VISIBLE);
-        if (imgPipIcon != null) imgPipIcon.setVisibility(View.GONE);
-        if (textPipStatus != null) textPipStatus.setVisibility(View.GONE);
-
-        if (cn.youth996.ui.core.PipVirtualDisplayManager.showPipMap(this, pipPreviewFrame)) {
-            if (cn.youth996.ui.core.PipVirtualDisplayManager.hasProjection()) {
-                Toast.makeText(this, "画中画地图已显示", Toast.LENGTH_SHORT).show();
-            }
-            // 未授权时会弹系统录屏授权框，结果在 onActivityResult 中处理
-        } else {
-            pipModeContainer.setVisibility(View.GONE);
-            Toast.makeText(this, "未找到地图应用", Toast.LENGTH_SHORT).show();
-        }
+        refreshFloatingMapButtonIcon();
     }
 
     /**
      * 供设置页调用：切换地图模式时，若画中画正在显示则关闭
      */
     public void hideEmbeddedPipMap() {
-        if (cn.youth996.ui.core.PipVirtualDisplayManager.isShowing()) {
-            cn.youth996.ui.core.PipVirtualDisplayManager.hidePipMap(this);
-            if (pipModeContainer != null) {
-                pipModeContainer.setVisibility(View.GONE);
-            }
+        String mapPackage = getMapPackage();
+        if (PipDisplayManager.get().isShowing(mapPackage)) {
+            PipDisplayManager.get().hide(mapPackage);
             refreshFloatingMapButtonIcon();
         }
     }
@@ -2167,11 +1946,25 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        PipDisplayManager.get().releaseAll();
         if (handler != null && timeUpdateRunnable != null) {
             handler.removeCallbacks(timeUpdateRunnable);
         }
         stopNavMonitor();
         instance = null;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent == null) {
+            return;
+        }
+        String packageName = intent.getStringExtra(PipDisplayManager.EXTRA_PIP_PACKAGE);
+        if (packageName != null) {
+            getWindow().getDecorView().post(() -> openInPip(packageName));
+        }
     }
 
     @Override
