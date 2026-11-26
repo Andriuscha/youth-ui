@@ -1,0 +1,344 @@
+package cn.youth996.ui.carcontrol;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Base64;
+import android.util.Log;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.security.MessageDigest;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import cn.youth996.ui.adb.AdbEnhancedClient;
+
+/**
+ * 空调核心服务客户端（参考千古桌面方案）
+ *
+ * 桌面 UI 不直接调用比亚迪车辆 SDK，而是：
+ *   1. 把 accore.jar 推送到 /data/local/tmp，用 app_process 以 shell 身份启动 AcCoreServer
+ *   2. 特权进程内反射调用 android.hardware.bydauto.ac.BYDAutoAcDevice
+ *   3. UI 通过 127.0.0.1:18928 的本地 Socket 读写空调状态
+ */
+public final class AcCoreBridge {
+
+    private static final String TAG = "AcCoreBridge";
+
+    private static final String ASSET = "accore.jar";
+    private static final String REMOTE_JAR = "/data/local/tmp/accore.jar";
+    private static final String REMOTE_LOG = "/data/local/tmp/accore.log";
+    private static final int PORT = 18928;
+    private static final String PROCESS_TAG = "cn.youth996.car.AcCoreServe[r]";
+    private static final String KILL_CMD =
+            "for p in $(pgrep -f '" + PROCESS_TAG + "'); do [ $p -ne $$ ] && kill $p 2>/dev/null; done";
+
+    private static AcCoreBridge sInstance;
+
+    public static synchronized AcCoreBridge get() {
+        if (sInstance == null) {
+            sInstance = new AcCoreBridge();
+        }
+        return sInstance;
+    }
+
+    /** 空调状态快照，-1 表示该车型未提供 */
+    public static final class AcState {
+        public int power = -1;
+        public int temp = -1;
+        public int wind = -1;
+        public int mode = -1;
+        public int cycle = -1;
+        public int frontDefrost = -1;
+        public int rearDefrost = -1;
+
+        static AcState parse(String line) {
+            AcState state = new AcState();
+            String[] parts = line.split("\\s+");
+            for (int i = 1; i < parts.length; i++) {
+                int eq = parts[i].indexOf('=');
+                if (eq <= 0) {
+                    continue;
+                }
+                String key = parts[i].substring(0, eq);
+                int value;
+                try {
+                    value = Integer.parseInt(parts[i].substring(eq + 1));
+                } catch (NumberFormatException e) {
+                    continue;
+                }
+                if ("power".equals(key)) {
+                    state.power = value;
+                } else if ("temp".equals(key)) {
+                    state.temp = value;
+                } else if ("wind".equals(key)) {
+                    state.wind = value;
+                } else if ("mode".equals(key)) {
+                    state.mode = value;
+                } else if ("cycle".equals(key)) {
+                    state.cycle = value;
+                } else if ("front".equals(key)) {
+                    state.frontDefrost = value;
+                } else if ("rear".equals(key)) {
+                    state.rearDefrost = value;
+                }
+            }
+            return state;
+        }
+    }
+
+    public interface StateCallback {
+        void onResult(boolean success, String message, AcState state);
+    }
+
+    public interface CommandCallback {
+        void onResult(boolean success, String message, AcState state);
+    }
+
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private volatile boolean serviceReady;
+
+    private AcCoreBridge() {
+    }
+
+    /**
+     * 提前部署并启动核心服务（应用启动时调用，避免首次点按钮等待）
+     */
+    public void ensureStarted(Context context) {
+        final Context appContext = context.getApplicationContext();
+        io.execute(() -> {
+            try {
+                ensureStartedSync(appContext);
+            } catch (Exception e) {
+                Log.e(TAG, "核心服务启动失败: " + e.getMessage());
+            }
+        });
+    }
+
+    /**
+     * 读取当前空调状态
+     */
+    public void requestState(Context context, StateCallback callback) {
+        final Context appContext = context.getApplicationContext();
+        io.execute(() -> {
+            String response = null;
+            try {
+                ensureStartedSync(appContext);
+                response = requestWithRetry("STATE");
+            } catch (Exception e) {
+                Log.e(TAG, "读取空调状态失败: " + e.getMessage());
+            }
+            final String result = response;
+            main.post(() -> {
+                if (result != null && result.startsWith("STATE")) {
+                    callback.onResult(true, result, AcState.parse(result));
+                } else {
+                    callback.onResult(false, describeError(result), null);
+                }
+            });
+        });
+    }
+
+    /**
+     * 下发空调命令并回读最新状态
+     *
+     * @param key power / temp / wind / mode / cycle / frontDefrost / rearDefrost
+     */
+    public void setValue(Context context, String key, int value, CommandCallback callback) {
+        final Context appContext = context.getApplicationContext();
+        io.execute(() -> {
+            String response = null;
+            String stateLine = null;
+            try {
+                ensureStartedSync(appContext);
+                response = requestWithRetry("SET " + key + " " + value);
+                if (response != null && response.startsWith("OK")) {
+                    stateLine = requestWithRetry("STATE");
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "下发空调命令失败: " + e.getMessage());
+            }
+            final String result = response;
+            final String state = stateLine;
+            main.post(() -> {
+                boolean success = result != null && result.startsWith("OK");
+                AcState parsed = state != null && state.startsWith("STATE")
+                        ? AcState.parse(state) : null;
+                callback.onResult(success, success ? null : describeError(result), parsed);
+            });
+        });
+    }
+
+    // ==================== 服务部署 ====================
+
+    private void ensureStartedSync(Context context) throws Exception {
+        if (serviceReady) {
+            return;
+        }
+        String running = runShellSync(context, "pgrep -f '" + PROCESS_TAG + "'; echo END");
+        if (hasPid(running)) {
+            Log.i(TAG, "空调核心服务已在运行");
+            serviceReady = true;
+            return;
+        }
+
+        byte[] jarBytes = readAsset(context, ASSET);
+        String remoteMd5 = runShellSync(context, "md5sum " + REMOTE_JAR + " 2>/dev/null; echo END");
+        boolean jarReady = remoteMd5 != null && remoteMd5.trim().startsWith(md5Hex(jarBytes));
+        if (!jarReady) {
+            String base64 = Base64.encodeToString(jarBytes, Base64.NO_WRAP);
+            int chunkSize = 900;
+            for (int i = 0; i < base64.length(); i += chunkSize) {
+                String part = base64.substring(i, Math.min(i + chunkSize, base64.length()));
+                String redirect = (i == 0) ? ">" : ">>";
+                runShellSync(context, "echo -n " + part + " " + redirect
+                        + " /data/local/tmp/accore.b64; echo OK");
+            }
+            runShellSync(context, "base64 -d /data/local/tmp/accore.b64 > " + REMOTE_JAR
+                    + "; rm -f /data/local/tmp/accore.b64; echo AC_CORE_PUSHED");
+            Log.i(TAG, "空调核心服务 jar 已推送");
+        }
+
+        // kill 与 start 分两条命令执行，避免 pgrep 匹配到自身命令行
+        runShellSync(context, KILL_CMD + "; echo AC_CORE_KILLED");
+        runShellSync(context, "CLASSPATH=" + REMOTE_JAR
+                + " setsid app_process /system/bin cn.youth996.car.AcCoreServer"
+                + " > " + REMOTE_LOG + " 2>&1 < /dev/null & sleep 1; echo AC_CORE_STARTED");
+        serviceReady = true;
+        Log.i(TAG, "空调核心服务已下发启动");
+    }
+
+    private String requestWithRetry(String command) {
+        for (int attempt = 0; attempt < 4; attempt++) {
+            String response = request(command);
+            if (response != null) {
+                return response;
+            }
+            try {
+                Thread.sleep(300);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private String request(String command) {
+        Socket socket = null;
+        try {
+            socket = new Socket();
+            socket.connect(new InetSocketAddress("127.0.0.1", PORT), 1500);
+            socket.setSoTimeout(3000);
+            OutputStream out = socket.getOutputStream();
+            out.write((command + "\n").getBytes("UTF-8"));
+            out.flush();
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(socket.getInputStream(), "UTF-8"));
+            return reader.readLine();
+        } catch (Exception e) {
+            Log.w(TAG, "Socket 请求失败(" + command + "): " + e.getMessage());
+            return null;
+        } finally {
+            if (socket != null) {
+                try {
+                    socket.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    private static String describeError(String response) {
+        if (response == null) {
+            return "空调核心服务未响应，请确认已开启本机 ADB 端口";
+        }
+        if (response.contains("BYD_SDK_UNAVAILABLE")) {
+            return "当前车机不支持空调 SDK";
+        }
+        if (response.contains("NO_SETTER")) {
+            return "当前车型不支持该操作";
+        }
+        if (response.contains("RANGE")) {
+            return "参数超出范围";
+        }
+        return response.startsWith("ERR ") ? response.substring(4) : response;
+    }
+
+    // ==================== shell 工具 ====================
+
+    private String runShellSync(Context context, String command) throws Exception {
+        final CountDownLatch latch = new CountDownLatch(1);
+        final String[] output = new String[1];
+        try {
+            AdbEnhancedClient client = new AdbEnhancedClient(
+                    context, "127.0.0.1", 5555);
+            client.runShellCommand(command, new AdbEnhancedClient.AdbEnhancedCallback() {
+                @Override
+                public void onConnectionSuccess() {
+                }
+
+                @Override
+                public void onConnectionFailed(String error) {
+                    latch.countDown();
+                }
+
+                @Override
+                public void onCommandExecuted(boolean success, String out) {
+                    output[0] = out;
+                    latch.countDown();
+                }
+
+                @Override
+                public void onPermissionGranted(String permission) {
+                }
+
+                @Override
+                public void onPermissionDenied(String permission, String reason) {
+                }
+            });
+        } catch (Exception e) {
+            latch.countDown();
+        }
+        latch.await(15, TimeUnit.SECONDS);
+        return output[0];
+    }
+
+    private static boolean hasPid(String output) {
+        if (output == null) {
+            return false;
+        }
+        int end = output.indexOf("END");
+        return end > 0 && output.substring(0, end).trim().length() > 0;
+    }
+
+    private static String md5Hex(byte[] data) throws Exception {
+        byte[] digest = MessageDigest.getInstance("MD5").digest(data);
+        StringBuilder builder = new StringBuilder(digest.length * 2);
+        for (byte b : digest) {
+            builder.append(String.format("%02x", b));
+        }
+        return builder.toString();
+    }
+
+    private static byte[] readAsset(Context context, String name) throws Exception {
+        InputStream in = context.getAssets().open(name);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = in.read(buffer)) > 0) {
+            out.write(buffer, 0, read);
+        }
+        in.close();
+        return out.toByteArray();
+    }
+}
