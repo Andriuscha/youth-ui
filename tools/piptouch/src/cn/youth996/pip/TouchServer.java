@@ -2,6 +2,7 @@ package cn.youth996.pip;
 
 import android.hardware.input.InputManager;
 import android.os.SystemClock;
+import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.MotionEvent;
 
@@ -136,6 +137,9 @@ public final class TouchServer {
                     downTime = now;
                 }
                 MotionEvent event = MotionEvent.obtain(downTime, now, action, x, y, 0);
+                // 必须标记为触摸源：source=0 时 InputDispatcher 不会把事件当作指针事件，
+                // 注入虽然返回 true，但不会派发给任何窗口（迪粉桌面转发时也保留了原始 source）
+                event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
                 if (setDisplayId != null) {
                     setDisplayId.invoke(event, displayId);
                 } else if (displayIdField != null) {

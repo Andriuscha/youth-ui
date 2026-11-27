@@ -631,16 +631,18 @@ public final class PipDisplayManager {
                 return;
             }
             try {
+                byte[] jarBytes = readAsset(TOUCH_JAR_ASSET);
+                String remoteMd5 = runShellSync("md5sum " + TOUCH_JAR_REMOTE + " 2>/dev/null; echo END");
+                boolean jarReady = remoteMd5 != null && remoteMd5.trim().startsWith(md5Hex(jarBytes));
+
+                // 先校验远端 jar 版本，避免旧进程继续使用旧实现
                 String running = runShellSync("pgrep -f 'cn.youth996.pip.TouchServe[r]'; echo END");
-                if (hasPid(running)) {
+                if (hasPid(running) && jarReady) {
                     Log.i(TAG, "触摸服务已在运行");
                     touchServerReady = true;
                     return;
                 }
 
-                byte[] jarBytes = readAsset(TOUCH_JAR_ASSET);
-                String remoteMd5 = runShellSync("md5sum " + TOUCH_JAR_REMOTE + " 2>/dev/null; echo END");
-                boolean jarReady = remoteMd5 != null && remoteMd5.trim().startsWith(md5Hex(jarBytes));
                 if (!jarReady) {
                     String base64 = Base64.encodeToString(jarBytes, Base64.NO_WRAP);
                     final int chunkSize = 900;
