@@ -7,26 +7,39 @@ import android.util.Log;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
- * 空调核心服务（参考千古桌面方案）
+ * 空调核心服务
  *
- * 由于比亚迪车辆 SDK（android.hardware.bydauto.*）需要系统/特权权限，
- * 普通应用进程无法直接调用。这里通过 app_process 以 shell 身份启动本服务，
- * 在特权进程中反射调用 BYD SDK，再通过本地 Socket 暴露给桌面 UI 使用。
+ * 比亚迪车辆 SDK（android.hardware.bydauto.*）需要系统/特权权限，普通应用进程无法直接调用。
+ * 这里通过 app_process 以 shell 身份启动本服务，在特权进程中反射调用 BYD SDK，
+ * 再通过本地 Socket 暴露给桌面 UI 使用。
+ *
+ * 支持两套 BYD SDK：
+ *   1) android.hardware.bydauto.ac.BYDAutoAcDevice —— 设备对象，按方法名反射（千古桌面方案）
+ *   2) android.hardware.BYDAutoManager           —— 通用管理器，按特性 ID 读写（迪粉桌面方案）
+ * 两套都不可用时，由 App 侧的 AcVoiceFallback 走语音助手广播兜底。
  *
  * 协议（每行一条，端口 18928）：
  *   STATE                  -> STATE power=1 temp=26 wind=3 mode=0 cycle=0 front=0 rear=0
  *   SET power 0|1          -> OK power=1
- *   SET temp 16..30        -> OK temp=24
+ *   SET temp 16..33        -> OK temp=24
  *   SET wind 0..7          -> OK wind=2
  *   SET mode 0..7          -> OK mode=1
  *   SET cycle 0|1          -> OK cycle=1
  *   SET frontDefrost 0|1   -> OK frontDefrost=1
  *   SET rearDefrost 0|1    -> OK rearDefrost=1
+ *   SET compressor 0|1     -> OK compressor=1
+ *   SET auto 0|1           -> OK auto=1
+ *   SET ventilation 0|1    -> OK ventilation=1
+ *   SET separate 0|1       -> OK separate=1
+ *   SET airClean 0|1       -> OK airClean=1
  *   失败时返回 ERR <原因>
  */
 public final class AcCoreServer {
@@ -36,10 +49,82 @@ public final class AcCoreServer {
 
     private static Object acDevice;
     private static Class<?> acClass;
-    private static boolean sdkReady;
+    private static boolean deviceReady;
+
+    private static Object autoManager;
+    private static Class<?> managerClass;
+    private static Method managerGetInt;
+    private static Method managerSetInt;
+    private static boolean managerReady;
+
+    /** 运行时从 BYDAutoFeatureIds 读到的 特性名 -> ID */
+    private static final Map<String, Integer> FEATURE_IDS = new HashMap<>();
+
+    /** 写入特性兜底 ID（迪粉桌面反编译所得） */
+    private static final Map<String, Integer> SET_FALLBACK = new HashMap<>();
+
+    /** 读取特性兜底 ID（迪粉桌面反编译所得） */
+    private static final Map<String, Integer> STATE_FALLBACK = new HashMap<>();
+
+    private static final Map<String, String[]> DEVICE_GETTERS = new HashMap<>();
+    private static final Map<String, String[]> DEVICE_SETTERS = new HashMap<>();
+
+    static {
+        // ---------- 写入特性 ----------
+        SET_FALLBACK.put("AC_POWER_STATE_SET", 501219364);
+        SET_FALLBACK.put("AC_REAR_POWER_STATE_SET", 1337982988);
+        SET_FALLBACK.put("AC_COMPRESSOR_MODE_SET", 501219344);
+        SET_FALLBACK.put("AC_CTRL_MODE_SET", 501219352);
+        SET_FALLBACK.put("AC_CYCLE_MODE_SET", 501219355);
+        SET_FALLBACK.put("AC_TEMP_MAIN_SET", 501219368);
+        SET_FALLBACK.put("AC_TEMP_DEPUTY_SET", 501219376);
+        SET_FALLBACK.put("AC_TEMPCTRL_SEPARATE_STATE_SET", 501219346);
+        SET_FALLBACK.put("AC_WIND_LEVEL_SET", 501219340);
+        SET_FALLBACK.put("AC_WIND_MODE_SET", 501219336);
+        SET_FALLBACK.put("AC_VENTILATION_STATE_SET", 501219394);
+        SET_FALLBACK.put("AC_DEFROST_FRONT_STATE_SET", 501219362);
+        SET_FALLBACK.put("AC_DEFROST_REAR_STATE_SET", 501219357);
+        SET_FALLBACK.put("AC_QUICK_CLEAN_AIR_SET", 1330642960);
+
+        // ---------- 读取特性 ----------
+        STATE_FALLBACK.put("AC_POWER_STATE", 1077936144);
+        STATE_FALLBACK.put("AC_CYCLE_MODE", 1077936148);
+        STATE_FALLBACK.put("AC_VENTILATION_STATE", 1314914314);
+        STATE_FALLBACK.put("AC_COMPRESSOR_MODE", 1077936137);
+        STATE_FALLBACK.put("AC_TEMP_MAIN", 1077936168);
+        STATE_FALLBACK.put("AC_WIND_LEVEL", 1077936156);
+        STATE_FALLBACK.put("AC_WIND_MODE", 1077936152);
+        STATE_FALLBACK.put("AC_DEFROST_FRONT_STATE", 1077936150);
+        STATE_FALLBACK.put("AC_DEFROST_REAR_STATE", 1128267825);
+
+        // ---------- BYDAutoAcDevice 方法名 ----------
+        DEVICE_GETTERS.put("power", new String[]{"getAcPowerState", "getAcPower", "getAcStartState", "getAcState"});
+        DEVICE_GETTERS.put("temp", new String[]{"getAcTemperature", "getAcMainTemp", "getAcTemp"});
+        DEVICE_GETTERS.put("wind", new String[]{"getAcWindLevel", "getAcWindSpeed"});
+        DEVICE_GETTERS.put("mode", new String[]{"getAcWindMode"});
+        DEVICE_GETTERS.put("cycle", new String[]{"getAcCycleMode"});
+        DEVICE_GETTERS.put("frontDefrost", new String[]{"getAcDefrostState", "getAcFrontDefrost"});
+        DEVICE_GETTERS.put("rearDefrost", new String[]{"getAcRearDefrost", "getAcRearDefrostState"});
+
+        DEVICE_SETTERS.put("power", new String[]{"setAcPowerState", "setAcPower", "setAcStartState"});
+        DEVICE_SETTERS.put("temp", new String[]{"setAcTemperature", "setAcTemp", "setAcMainTemp"});
+        DEVICE_SETTERS.put("wind", new String[]{"setAcWindLevel", "setAcWindSpeed"});
+        DEVICE_SETTERS.put("mode", new String[]{"setAcWindMode"});
+        DEVICE_SETTERS.put("cycle", new String[]{"setAcCycleMode"});
+        DEVICE_SETTERS.put("frontDefrost", new String[]{"setAcDefrostState", "setAcFrontDefrost", "setDefrostFront"});
+        DEVICE_SETTERS.put("rearDefrost", new String[]{"setAcRearDefrostState", "setAcRearDefrost", "setDefrostRear"});
+        DEVICE_SETTERS.put("compressor", new String[]{"setAcCompressorMode", "setAcCompressor"});
+        DEVICE_SETTERS.put("auto", new String[]{"setAcAutoMode", "setAcCtrlMode"});
+        DEVICE_SETTERS.put("ventilation", new String[]{"setAcVentilationState", "setAcVentilation"});
+        DEVICE_SETTERS.put("separate", new String[]{"setAcTempCtrlSeparateState"});
+        DEVICE_SETTERS.put("airClean", new String[]{"setAcQuickCleanAir", "setAcAirClean"});
+    }
 
     public static void main(String[] args) {
-        Looper.prepareMainLooper();
+        try {
+            Looper.prepareMainLooper();
+        } catch (Throwable ignored) {
+        }
         Log.i(TAG, "空调核心服务启动");
         Context context = null;
         try {
@@ -48,6 +133,8 @@ public final class AcCoreServer {
             Log.e(TAG, "获取系统 Context 失败: " + e);
         }
         initDevice(context);
+        initManager(context);
+        loadFeatureIds();
         Thread serverThread = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -55,7 +142,15 @@ public final class AcCoreServer {
             }
         }, "ac-core-server");
         serverThread.start();
-        Looper.loop();
+        try {
+            Looper.loop();
+        } catch (Throwable e) {
+            Log.w(TAG, "Looper 退出: " + e);
+        }
+        try {
+            Thread.sleep(Long.MAX_VALUE);
+        } catch (InterruptedException ignored) {
+        }
     }
 
     /**
@@ -80,11 +175,52 @@ public final class AcCoreServer {
         try {
             acClass = Class.forName("android.hardware.bydauto.ac.BYDAutoAcDevice");
             acDevice = getInstance(acClass, context);
-            sdkReady = acDevice != null;
-            Log.i(TAG, "BYD 空调设备初始化" + (sdkReady ? "成功" : "失败"));
+            deviceReady = acDevice != null;
+            Log.i(TAG, "BYDAutoAcDevice 初始化" + (deviceReady ? "成功" : "失败"));
         } catch (Throwable e) {
-            sdkReady = false;
-            Log.e(TAG, "BYD 空调 SDK 不可用: " + e);
+            deviceReady = false;
+            acDevice = null;
+            Log.w(TAG, "BYDAutoAcDevice 不可用: " + e);
+        }
+    }
+
+    private static void initManager(Context context) {
+        try {
+            managerClass = Class.forName("android.hardware.BYDAutoManager");
+            managerGetInt = managerClass.getDeclaredMethod("getInt", int.class, int.class);
+            managerGetInt.setAccessible(true);
+            managerSetInt = managerClass.getDeclaredMethod("setInt", int.class, int.class, int.class);
+            managerSetInt.setAccessible(true);
+            if (context != null) {
+                autoManager = context.getSystemService("auto");
+            }
+            managerReady = autoManager != null;
+            Log.i(TAG, "BYDAutoManager 初始化" + (managerReady ? "成功" : "失败（服务为空）"));
+        } catch (Throwable e) {
+            managerReady = false;
+            autoManager = null;
+            Log.w(TAG, "BYDAutoManager 不可用: " + e);
+        }
+    }
+
+    /**
+     * 读取 android.hardware.bydauto.BYDAutoFeatureIds 的静态常量，建立 名称 -> ID 映射
+     */
+    private static void loadFeatureIds() {
+        try {
+            Class<?> cls = Class.forName("android.hardware.bydauto.BYDAutoFeatureIds");
+            for (Field field : cls.getFields()) {
+                if (field.getType() != int.class) {
+                    continue;
+                }
+                try {
+                    FEATURE_IDS.put(field.getName(), field.getInt(null));
+                } catch (Throwable ignored) {
+                }
+            }
+            Log.i(TAG, "BYDAutoFeatureIds 加载数量: " + FEATURE_IDS.size());
+        } catch (Throwable e) {
+            Log.w(TAG, "BYDAutoFeatureIds 不可用，使用兜底 ID: " + e);
         }
     }
 
@@ -175,78 +311,34 @@ public final class AcCoreServer {
     }
 
     private static String stateLine() {
-        if (!sdkReady) {
+        if (!deviceReady && !managerReady) {
             return "ERR BYD_SDK_UNAVAILABLE";
         }
         StringBuilder builder = new StringBuilder("STATE");
-        builder.append(" power=").append(readInt(new String[]{"getAcPowerState", "getAcPower", "getAcStartState", "getAcState"}));
-        builder.append(" temp=").append(readInt(new String[]{"getAcTemperature", "getAcMainTemp", "getAcTemp"}));
-        builder.append(" wind=").append(readInt(new String[]{"getAcWindLevel"}));
-        builder.append(" mode=").append(readInt(new String[]{"getAcWindMode"}));
-        builder.append(" cycle=").append(readInt(new String[]{"getAcCycleMode"}));
-        builder.append(" front=").append(readInt(new String[]{"getAcDefrostState", "getAcFrontDefrost"}));
-        builder.append(" rear=").append(readInt(new String[]{"getAcRearDefrost", "getAcRearDefrostState"}));
+        builder.append(" power=").append(readState("power"));
+        builder.append(" temp=").append(readState("temp"));
+        builder.append(" wind=").append(readState("wind"));
+        builder.append(" mode=").append(readState("mode"));
+        builder.append(" cycle=").append(readState("cycle"));
+        builder.append(" front=").append(readState("frontDefrost"));
+        builder.append(" rear=").append(readState("rearDefrost"));
         return builder.toString();
     }
 
-    private static String setValue(String key, int value) {
-        if (!sdkReady) {
-            return "ERR BYD_SDK_UNAVAILABLE";
+    /** 优先 AcDevice 方法，其次 Manager 特性 ID */
+    private static int readState(String key) {
+        int value = readDevice(key);
+        if (value < 0) {
+            value = readManager(key);
         }
-        if (!checkRange(key, value)) {
-            return "ERR RANGE";
-        }
-        String[] setters;
-        if ("power".equals(key)) {
-            setters = new String[]{"setAcPowerState", "setAcPower", "setAcStartState"};
-        } else if ("temp".equals(key)) {
-            setters = new String[]{"setAcTemperature", "setAcTemp"};
-        } else if ("wind".equals(key)) {
-            setters = new String[]{"setAcWindLevel"};
-        } else if ("mode".equals(key)) {
-            setters = new String[]{"setAcWindMode"};
-        } else if ("cycle".equals(key)) {
-            setters = new String[]{"setAcCycleMode"};
-        } else if ("frontDefrost".equals(key)) {
-            setters = new String[]{"setAcDefrostState", "setAcFrontDefrost"};
-        } else if ("rearDefrost".equals(key)) {
-            setters = new String[]{"setAcRearDefrostState", "setAcRearDefrost"};
-        } else {
-            return "ERR UNKNOWN_KEY";
-        }
-        Method method = findMethod(acClass, setters, 1);
-        if (method == null) {
-            return "ERR NO_SETTER_" + key;
-        }
-        try {
-            method.setAccessible(true);
-            method.invoke(acDevice, convert(method.getParameterTypes()[0], value));
-            Log.i(TAG, "写入成功: " + key + "=" + value);
-            return "OK " + key + "=" + value;
-        } catch (Throwable e) {
-            Log.e(TAG, "写入失败: " + key + "=" + value + ", " + e);
-            return "ERR " + e.getClass().getSimpleName();
-        }
+        return value;
     }
 
-    private static boolean checkRange(String key, int value) {
-        if ("power".equals(key) || "cycle".equals(key)
-                || "frontDefrost".equals(key) || "rearDefrost".equals(key)) {
-            return value == 0 || value == 1;
+    private static int readDevice(String key) {
+        String[] names = DEVICE_GETTERS.get(key);
+        if (!deviceReady || names == null) {
+            return -1;
         }
-        if ("temp".equals(key)) {
-            return value >= 16 && value <= 30;
-        }
-        if ("wind".equals(key)) {
-            return value >= 0 && value <= 7;
-        }
-        if ("mode".equals(key)) {
-            return value >= 0 && value <= 7;
-        }
-        return false;
-    }
-
-    private static int readInt(String[] names) {
         Method method = findMethod(acClass, names, 0);
         if (method == null) {
             return -1;
@@ -261,13 +353,184 @@ public final class AcCoreServer {
         }
     }
 
+    private static int readManager(String key) {
+        if (!managerReady) {
+            return -1;
+        }
+        String featureName = stateFeatureName(key);
+        Integer id = featureId(featureName, STATE_FALLBACK.get(featureName));
+        if (id == null) {
+            return -1;
+        }
+        int value = managerGetInt(0, id);
+        if (value < 0) {
+            value = managerGetInt(1000, id);
+        }
+        return value;
+    }
+
+    private static int managerGetInt(int module, int featureId) {
+        try {
+            Object result = managerGetInt.invoke(autoManager, module, featureId);
+            return result instanceof Number ? ((Number) result).intValue() : -1;
+        } catch (Throwable e) {
+            Log.w(TAG, "Manager.getInt 失败: module=" + module + ", feature=" + featureId + ", " + e);
+            return -1;
+        }
+    }
+
+    private static String setValue(String key, int value) {
+        if (!deviceReady && !managerReady) {
+            return "ERR BYD_SDK_UNAVAILABLE";
+        }
+        if (!checkRange(key, value)) {
+            return "ERR RANGE";
+        }
+        if (deviceReady && setDevice(key, value)) {
+            Log.i(TAG, "写入成功(AcDevice): " + key + "=" + value);
+            return "OK " + key + "=" + value;
+        }
+        if (managerReady && setManager(key, value)) {
+            Log.i(TAG, "写入成功(Manager): " + key + "=" + value);
+            return "OK " + key + "=" + value;
+        }
+        return "ERR NO_SETTER_" + key;
+    }
+
+    private static boolean setDevice(String key, int value) {
+        String[] setters = DEVICE_SETTERS.get(key);
+        if (!deviceReady || setters == null) {
+            return false;
+        }
+        Method method = findMethod(acClass, setters, 1);
+        if (method == null) {
+            return false;
+        }
+        try {
+            method.setAccessible(true);
+            method.invoke(acDevice, convert(method.getParameterTypes()[0], value));
+            return true;
+        } catch (Throwable e) {
+            Log.w(TAG, "写入失败(AcDevice): " + key + "=" + value + ", " + e);
+            return false;
+        }
+    }
+
+    private static boolean setManager(String key, int value) {
+        if (!managerReady) {
+            return false;
+        }
+        if ("power".equals(key)) {
+            boolean ok = managerSetInt("AC_POWER_STATE_SET", value);
+            if (value == 0) {
+                managerSetInt("AC_REAR_POWER_STATE_SET", 0);
+            }
+            return ok;
+        }
+        String featureName = setFeatureName(key);
+        if (featureName == null) {
+            return false;
+        }
+        return managerSetInt(featureName, value);
+    }
+
+    private static boolean managerSetInt(String featureName, int value) {
+        Integer id = featureId(featureName, SET_FALLBACK.get(featureName));
+        if (id == null) {
+            return false;
+        }
+        try {
+            managerSetInt.invoke(autoManager, 1000, id, value);
+            return true;
+        } catch (Throwable e) {
+            Log.w(TAG, "Manager.setInt 失败: " + featureName + "=" + value + ", " + e);
+            return false;
+        }
+    }
+
+    private static Integer featureId(String name, Integer fallback) {
+        Integer id = FEATURE_IDS.get(name);
+        return id != null ? id : fallback;
+    }
+
+    private static String setFeatureName(String key) {
+        switch (key) {
+            case "temp":
+                return "AC_TEMP_MAIN_SET";
+            case "wind":
+                return "AC_WIND_LEVEL_SET";
+            case "mode":
+                return "AC_WIND_MODE_SET";
+            case "cycle":
+                return "AC_CYCLE_MODE_SET";
+            case "frontDefrost":
+                return "AC_DEFROST_FRONT_STATE_SET";
+            case "rearDefrost":
+                return "AC_DEFROST_REAR_STATE_SET";
+            case "compressor":
+                return "AC_COMPRESSOR_MODE_SET";
+            case "auto":
+                return "AC_CTRL_MODE_SET";
+            case "ventilation":
+                return "AC_VENTILATION_STATE_SET";
+            case "separate":
+                return "AC_TEMPCTRL_SEPARATE_STATE_SET";
+            case "airClean":
+                return "AC_QUICK_CLEAN_AIR_SET";
+            default:
+                return null;
+        }
+    }
+
+    private static String stateFeatureName(String key) {
+        switch (key) {
+            case "power":
+                return "AC_POWER_STATE";
+            case "temp":
+                return "AC_TEMP_MAIN";
+            case "wind":
+                return "AC_WIND_LEVEL";
+            case "mode":
+                return "AC_WIND_MODE";
+            case "cycle":
+                return "AC_CYCLE_MODE";
+            case "frontDefrost":
+                return "AC_DEFROST_FRONT_STATE";
+            case "rearDefrost":
+                return "AC_DEFROST_REAR_STATE";
+            default:
+                return null;
+        }
+    }
+
+    private static boolean checkRange(String key, int value) {
+        switch (key) {
+            case "power":
+            case "cycle":
+            case "frontDefrost":
+            case "rearDefrost":
+            case "compressor":
+            case "auto":
+            case "ventilation":
+            case "separate":
+            case "airClean":
+                return value == 0 || value == 1;
+            case "temp":
+                return value >= 16 && value <= 33;
+            case "wind":
+            case "mode":
+                return value >= 0 && value <= 7;
+            default:
+                return false;
+        }
+    }
+
     private static Method findMethod(Class<?> cls, String[] names, int paramCount) {
         if (cls == null) {
             return null;
         }
         for (String name : names) {
-            Method[] methods = cls.getMethods();
-            for (Method method : methods) {
+            for (Method method : cls.getMethods()) {
                 if (method.getName().equals(name)
                         && method.getParameterTypes().length == paramCount) {
                     return method;

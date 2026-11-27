@@ -93,6 +93,18 @@ public final class AcCoreBridge {
             }
             return state;
         }
+
+        AcState copy() {
+            AcState copy = new AcState();
+            copy.power = power;
+            copy.temp = temp;
+            copy.wind = wind;
+            copy.mode = mode;
+            copy.cycle = cycle;
+            copy.frontDefrost = frontDefrost;
+            copy.rearDefrost = rearDefrost;
+            return copy;
+        }
     }
 
     public interface StateCallback {
@@ -106,6 +118,13 @@ public final class AcCoreBridge {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean serviceReady;
+    /** 最近一次已知状态；语音兜底没有回读能力，用它做乐观更新 */
+    private volatile AcState lastState;
+    /** ADB/特权通道已确认不可用，后续直接走语音兜底，避免反复等待连接超时 */
+    private volatile boolean transportUnavailable;
+    /** 服务进程异常时的冷却时间，期间直接走语音兜底 */
+    private volatile long transportCooldownUntil;
+    private static final long TRANSPORT_COOLDOWN_MS = 15_000L;
 
     private AcCoreBridge() {
     }
@@ -125,22 +144,35 @@ public final class AcCoreBridge {
     }
 
     /**
-     * 读取当前空调状态
+     * 读取当前空调状态。
+     * 核心服务不可用（未开 ADB / 非特权 / 车型不支持）时，退回本地乐观状态。
      */
     public void requestState(Context context, StateCallback callback) {
         final Context appContext = context.getApplicationContext();
         io.execute(() -> {
             String response = null;
-            try {
-                ensureStartedSync(appContext);
-                response = requestWithRetry("STATE");
-            } catch (Exception e) {
-                Log.e(TAG, "读取空调状态失败: " + e.getMessage());
+            if (!transportSkipped()) {
+                try {
+                    ensureStartedSync(appContext);
+                    response = requestWithRetry("STATE");
+                } catch (Exception e) {
+                    Log.e(TAG, "读取空调状态失败: " + e.getMessage());
+                }
+                transportCooldownUntil = response == null
+                        ? System.currentTimeMillis() + TRANSPORT_COOLDOWN_MS : 0;
             }
             final String result = response;
+            final AcState parsed = result != null && result.startsWith("STATE")
+                    ? AcState.parse(result) : null;
+            if (parsed != null) {
+                lastState = parsed;
+            }
+            final AcState local = lastState;
             main.post(() -> {
-                if (result != null && result.startsWith("STATE")) {
-                    callback.onResult(true, result, AcState.parse(result));
+                if (parsed != null) {
+                    callback.onResult(true, result, parsed);
+                } else if (local != null) {
+                    callback.onResult(true, "本地状态（语音兜底）", local.copy());
                 } else {
                     callback.onResult(false, describeError(result), null);
                 }
@@ -149,7 +181,8 @@ public final class AcCoreBridge {
     }
 
     /**
-     * 下发空调命令并回读最新状态
+     * 下发空调命令并回读最新状态。
+     * 核心服务/车机 SDK 不可用时，自动改用语音助手广播兜底，并做本地乐观更新。
      *
      * @param key power / temp / wind / mode / cycle / frontDefrost / rearDefrost
      */
@@ -158,42 +191,120 @@ public final class AcCoreBridge {
         io.execute(() -> {
             String response = null;
             String stateLine = null;
-            try {
-                ensureStartedSync(appContext);
-                response = requestWithRetry("SET " + key + " " + value);
-                if (response != null && response.startsWith("OK")) {
-                    stateLine = requestWithRetry("STATE");
+            if (!transportSkipped()) {
+                try {
+                    ensureStartedSync(appContext);
+                    response = requestWithRetry("SET " + key + " " + value);
+                    if (response != null && response.startsWith("OK")) {
+                        stateLine = requestWithRetry("STATE");
+                    }
+                } catch (Exception e) {
+                    Log.e(TAG, "下发空调命令失败: " + e.getMessage());
                 }
-            } catch (Exception e) {
-                Log.e(TAG, "下发空调命令失败: " + e.getMessage());
+                transportCooldownUntil = response == null
+                        ? System.currentTimeMillis() + TRANSPORT_COOLDOWN_MS : 0;
             }
+
+            boolean success = response != null && response.startsWith("OK");
+            AcState parsed = stateLine != null && stateLine.startsWith("STATE")
+                    ? AcState.parse(stateLine) : null;
+
+            if (success) {
+                AcState next = parsed != null ? parsed : mergeState(lastState, key, value);
+                lastState = next;
+                main.post(() -> callback.onResult(true, null, next));
+                return;
+            }
+
+            // SDK 不可用 / 没有对应 setter / 服务未响应 → 走语音兜底
             final String result = response;
-            final String state = stateLine;
-            main.post(() -> {
-                boolean success = result != null && result.startsWith("OK");
-                AcState parsed = state != null && state.startsWith("STATE")
-                        ? AcState.parse(state) : null;
-                callback.onResult(success, success ? null : describeError(result), parsed);
-            });
+            if (canFallback(result) && AcVoiceFallback.send(appContext, key, value)) {
+                AcState next = mergeState(lastState, key, value);
+                lastState = next;
+                main.post(() -> callback.onResult(true, "语音兜底", next.copy()));
+                return;
+            }
+
+            main.post(() -> callback.onResult(false, describeError(result), null));
         });
+    }
+
+    /** 只有“服务不可用/能力缺失”才兜底，参数越界等错误直接报错 */
+    private static boolean canFallback(String response) {
+        return response == null
+                || response.contains("BYD_SDK_UNAVAILABLE")
+                || response.contains("NO_SETTER");
+    }
+
+    /** 语音兜底场景下按指令类型更新本地状态 */
+    private static AcState mergeState(AcState current, String key, int value) {
+        AcState next = current != null ? current.copy() : new AcState();
+        switch (key) {
+            case "power":
+                next.power = value;
+                break;
+            case "temp":
+                next.temp = value;
+                break;
+            case "wind":
+                next.wind = value;
+                break;
+            case "mode":
+                next.mode = value;
+                break;
+            case "cycle":
+                next.cycle = value;
+                break;
+            case "frontDefrost":
+                next.frontDefrost = value;
+                break;
+            case "rearDefrost":
+                next.rearDefrost = value;
+                break;
+            default:
+                break;
+        }
+        return next;
     }
 
     // ==================== 服务部署 ====================
 
+    private boolean transportSkipped() {
+        return transportUnavailable || System.currentTimeMillis() < transportCooldownUntil;
+    }
+
     private void ensureStartedSync(Context context) throws Exception {
-        if (serviceReady) {
+        if (serviceReady || transportSkipped()) {
             return;
         }
+
+        // 先探测 ADB 通道；不可用就直接走语音兜底，避免长时间等待连接超时
         String running = runShellSync(context, "pgrep -f '" + PROCESS_TAG + "'; echo END");
-        if (hasPid(running)) {
+        if (running == null) {
+            transportUnavailable = true;
+            serviceReady = true;
+            Log.w(TAG, "ADB 通道不可用，空调将走语音兜底");
+            return;
+        }
+        boolean runningAlready = hasPid(running);
+
+        // 再校验远端 jar 是否与当前 assets 一致，避免旧进程继续跑旧实现
+        byte[] jarBytes = readAsset(context, ASSET);
+        String expectedMd5 = md5Hex(jarBytes);
+        String remoteMd5 = runShellSync(context, "md5sum " + REMOTE_JAR + " 2>/dev/null; echo END");
+        if (remoteMd5 == null) {
+            transportUnavailable = true;
+            serviceReady = true;
+            Log.w(TAG, "ADB 通道校验失败，空调将走语音兜底");
+            return;
+        }
+        boolean jarReady = remoteMd5.trim().startsWith(expectedMd5);
+        if (runningAlready && jarReady) {
             Log.i(TAG, "空调核心服务已在运行");
             serviceReady = true;
             return;
         }
 
-        byte[] jarBytes = readAsset(context, ASSET);
-        String remoteMd5 = runShellSync(context, "md5sum " + REMOTE_JAR + " 2>/dev/null; echo END");
-        boolean jarReady = remoteMd5 != null && remoteMd5.trim().startsWith(md5Hex(jarBytes));
         if (!jarReady) {
             String base64 = Base64.encodeToString(jarBytes, Base64.NO_WRAP);
             int chunkSize = 900;
@@ -218,13 +329,13 @@ public final class AcCoreBridge {
     }
 
     private String requestWithRetry(String command) {
-        for (int attempt = 0; attempt < 4; attempt++) {
+        for (int attempt = 0; attempt < 2; attempt++) {
             String response = request(command);
             if (response != null) {
                 return response;
             }
             try {
-                Thread.sleep(300);
+                Thread.sleep(250);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
                 return null;
@@ -260,13 +371,13 @@ public final class AcCoreBridge {
 
     private static String describeError(String response) {
         if (response == null) {
-            return "空调核心服务未响应，请确认已开启本机 ADB 端口";
+            return "空调服务未响应，且该指令不支持语音兜底";
         }
         if (response.contains("BYD_SDK_UNAVAILABLE")) {
-            return "当前车机不支持空调 SDK";
+            return "当前车机不支持空调 SDK，且该指令不支持语音兜底";
         }
         if (response.contains("NO_SETTER")) {
-            return "当前车型不支持该操作";
+            return "当前车型不支持该操作（或不支持语音兜底）";
         }
         if (response.contains("RANGE")) {
             return "参数超出范围";
