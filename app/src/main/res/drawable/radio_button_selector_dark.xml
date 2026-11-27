@@ -9,7 +9,7 @@
     <item>
         <shape android:shape="rectangle">
             <corners android:radius="6dp" />
-            <solid android:color="@color/dark_tech_bg_light" />
+            <solid android:color="@color/settings_field_bg" />
         </shape>
     </item>
 </selector>

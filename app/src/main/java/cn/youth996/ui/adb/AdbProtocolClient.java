@@ -145,6 +145,104 @@ public class AdbProtocolClient {
     }
 
     /**
+     * 连接 ADB 并依次执行一组 shell 命令（设置默认桌面、撤销授权等）
+     */
+    public void executeShellCommands(String[] commands, AdbCallback callback) {
+        executor.execute(() -> {
+            StringBuilder output = new StringBuilder();
+            try {
+                Socket socket = new Socket(deviceIp, devicePort);
+                socket.setSoTimeout(10000);
+                AdbCrypto crypto = loadOrCreateAdbCrypto();
+                adbConnection = AdbConnection.create(socket, crypto);
+                adbConnection.connect();
+                isConnected.set(true);
+                callback.onConnectionSuccess();
+
+                for (String command : commands) {
+                    executeCommandAndReport(command, command, output);
+                }
+                callback.onCommandExecuted(true, output.toString());
+            } catch (IOException e) {
+                callback.onConnectionFailed("连接异常: " + e.getMessage()
+                        + "\n\n请确保设备已开启ADB调试（" + deviceIp + ":" + devicePort + "）");
+            } catch (Exception e) {
+                callback.onConnectionFailed("未知错误: " + e.getMessage());
+            } finally {
+                closeConnection();
+            }
+        });
+    }
+
+    /**
+     * 撤销通过 ADB 授予本应用的特殊权限
+     */
+    public void revokePermissions(String packageName, AdbCallback callback) {
+        executor.execute(() -> {
+            StringBuilder output = new StringBuilder("=== 撤销授权结果 ===\n\n");
+            try {
+                Socket socket = new Socket(deviceIp, devicePort);
+                socket.setSoTimeout(10000);
+                AdbCrypto crypto = loadOrCreateAdbCrypto();
+                adbConnection = AdbConnection.create(socket, crypto);
+                adbConnection.connect();
+                isConnected.set(true);
+                callback.onConnectionSuccess();
+
+                String listenerComponent = packageName + "/" + packageName
+                        + ".service.MediaNotificationListenerService";
+                executeCommandAndReport("cmd notification disallow_listener " + listenerComponent,
+                        "撤销通知监听", output);
+
+                String listeners = executeCommandWithResult(
+                        "settings get secure enabled_notification_listeners");
+                executeCommandAndReport("settings put secure enabled_notification_listeners '"
+                        + removeComponent(listeners, packageName) + "'", "清理通知监听列表", output);
+
+                String services = executeCommandWithResult(
+                        "settings get secure enabled_accessibility_services");
+                executeCommandAndReport("settings put secure enabled_accessibility_services '"
+                        + removeComponent(services, packageName) + "'", "清理无障碍列表", output);
+
+                executeCommandAndReport("appops set " + packageName + " SYSTEM_ALERT_WINDOW default",
+                        "撤销悬浮窗权限", output);
+                executeCommandAndReport("appops set " + packageName + " GET_USAGE_STATS default",
+                        "撤销用量统计权限", output);
+                executeCommandAndReport("appops set " + packageName + " WRITE_SETTINGS default",
+                        "撤销写设置权限", output);
+                executeCommandAndReport("pm revoke " + packageName
+                        + " android.permission.WRITE_SECURE_SETTINGS", "撤销写安全设置权限", output);
+
+                callback.onCommandExecuted(true, output.toString());
+            } catch (IOException e) {
+                callback.onConnectionFailed("连接异常: " + e.getMessage()
+                        + "\n\n请确保设备已开启ADB调试（" + deviceIp + ":" + devicePort + "）");
+            } catch (Exception e) {
+                callback.onConnectionFailed("未知错误: " + e.getMessage());
+            } finally {
+                closeConnection();
+            }
+        });
+    }
+
+    /**
+     * 从 "a/b:c/d" 形式的组件列表中移除指定包名的条目
+     */
+    private static String removeComponent(String rawList, String packageName) {
+        if (rawList == null) return "";
+        String list = rawList.trim();
+        if (list.isEmpty() || "null".equalsIgnoreCase(list)) return "";
+
+        StringBuilder builder = new StringBuilder();
+        for (String item : list.split(":")) {
+            if (item.isEmpty() || item.startsWith(packageName + "/")) continue;
+            if (builder.length() > 0) builder.append(':');
+            builder.append(item);
+        }
+        return builder.toString();
+    }
+
+    /**
      * 一键完成所有设置：授予权限 + 重启桌面（带多轮重试机制）
      */
     public void setupComplete(String packageName, boolean restartDesktop, AdbCallback callback) {
@@ -184,7 +282,7 @@ public class AdbProtocolClient {
                 Log.i(TAG, "【桌面重启】开始重启桌面...");
                 Log.i(TAG, "═══════════════════════════════════════════════════");
 
-                String serviceId = packageName + "/" + packageName + ".YouthAccessibilityService";
+                String serviceId = packageName + "/" + packageName + ".core.YouthAccessibilityService";
 
                 // Round 1: 直接重启
                 Log.d(TAG, "【桌面重启】Round 1: 直接重启...");
@@ -285,8 +383,9 @@ public class AdbProtocolClient {
         try {
             // 系统设置权限
             output.append("【系统设置权限】\n");
+            // WRITE_SETTINGS 属于 appop 权限，pm grant 无效，需要用 appops 授予
             executeCommandAndReport(
-                "pm grant " + packageName + " android.permission.WRITE_SETTINGS",
+                "appops set " + packageName + " WRITE_SETTINGS allow",
                 "WRITE_SETTINGS",
                 output
             );
@@ -516,23 +615,7 @@ public class AdbProtocolClient {
             
             // 注意：NotificationListenerService 不需要也不能通过 am startservice 启动
             // 系统会在应用启动时自动绑定 NotificationListenerService
-            // 我们只需要确保 enabled_notification_listeners 设置正确，然后重启应用
-            
-            output.append("\n\n=== 正在重启应用以激活通知监听服务 ===\n");
-            
-            // 先停止应用
-            executeCommandAndReport(
-                "am force-stop " + packageName,
-                "停止应用",
-                output
-            );
-            
-            // 等待一下确保应用完全停止
-            try {
-                Thread.sleep(500);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+            // 这里不能 force-stop 自身进程，否则授权回调与界面会直接中断
             
             // 验证 enabled_notification_listeners 设置
             output.append("\n【验证设置】正在验证通知监听器配置...\n");
@@ -543,7 +626,7 @@ public class AdbProtocolClient {
             );
             
             callback.onPermissionGranted();
-            Log.i(TAG, "【ADB权限授予】所有权限已授予，应用将重新启动以激活通知监听服务");
+            Log.i(TAG, "【ADB权限授予】所有权限已授予");
 
         } catch (Exception e) {
             Log.e(TAG, "授予权限时发生错误: " + e.getMessage());
@@ -732,15 +815,15 @@ public class AdbProtocolClient {
             output.append("=== 设置默认桌面 ===\n\n");
 
             try {
-                String launcher = packageName + "/.MainActivity";
+                String launcher = packageName + "/" + packageName + ".core.MainActivity";
 
                 executeCommandAndReport(
-                    "settings put secure home_launcher_component \"" + launcher + "\"",
+                    "cmd package set-home-activity " + launcher,
                     "默认桌面设置",
                     output
                 );
 
-                String serviceId = packageName + "/" + packageName + ".YouthAccessibilityService";
+                String serviceId = packageName + "/" + packageName + ".core.YouthAccessibilityService";
                 executeCommandAndReport(
                     "settings put secure enabled_accessibility_services '" + serviceId + "'",
                     "无障碍服务配置",
@@ -750,12 +833,6 @@ public class AdbProtocolClient {
                 executeCommandAndReport(
                     "settings put secure accessibility_enabled 1",
                     "无障碍功能启用",
-                    output
-                );
-
-                executeCommandAndReport(
-                    "pm disable-user --user 0 com.android.launcher3",
-                    "禁用系统桌面",
                     output
                 );
 

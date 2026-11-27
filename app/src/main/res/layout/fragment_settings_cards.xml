@@ -38,21 +38,22 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="显示桌面卡片"
-                    android:textSize="14sp"
+                    android:textSize="15sp"
+                    android:fontFamily="sans-serif-medium"
                     android:textColor="@color/dark_tech_text" />
 
                 <Switch
                     android:id="@+id/switch_show_cards"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:thumbTint="@color/dark_tech_accent"
-                    android:trackTint="@color/dark_tech_bg_light" />
+                    android:thumbTint="@color/switch_thumb_tint"
+                    android:trackTint="@color/switch_track_tint" />
             </LinearLayout>
 
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="@color/dark_tech_bg_light" />
+                android:background="@color/settings_divider" />
 
             <!-- 可用卡片列表 -->
             <TextView
@@ -73,7 +74,7 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="@color/dark_tech_bg_light"
+                android:background="@color/settings_divider"
                 android:layout_marginVertical="16dp" />
 
             <!-- 已启用卡片 -->
@@ -94,7 +95,7 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="@color/dark_tech_bg_light"
+                android:background="@color/settings_divider"
                 android:layout_marginVertical="16dp" />
 
             <!-- 卡片样式 -->
@@ -119,7 +120,8 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="卡片圆角"
-                    android:textSize="14sp"
+                    android:textSize="15sp"
+                    android:fontFamily="sans-serif-medium"
                     android:textColor="@color/dark_tech_text" />
 
                 <SeekBar
@@ -144,7 +146,8 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="卡片透明度"
-                    android:textSize="14sp"
+                    android:textSize="15sp"
+                    android:fontFamily="sans-serif-medium"
                     android:textColor="@color/dark_tech_text" />
 
                 <SeekBar
@@ -169,15 +172,16 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="显示卡片阴影"
-                    android:textSize="14sp"
+                    android:textSize="15sp"
+                    android:fontFamily="sans-serif-medium"
                     android:textColor="@color/dark_tech_text" />
 
                 <Switch
                     android:id="@+id/switch_card_shadow"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:thumbTint="@color/dark_tech_accent"
-                    android:trackTint="@color/dark_tech_bg_light" />
+                    android:thumbTint="@color/switch_thumb_tint"
+                    android:trackTint="@color/switch_track_tint" />
             </LinearLayout>
 
         </LinearLayout>

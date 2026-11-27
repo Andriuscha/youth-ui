@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.Switch;
@@ -74,6 +75,24 @@ public class SettingsBasicFragment extends Fragment {
         switchAutoStart = view.findViewById(R.id.switch_auto_start);
         layoutNotificationPermission = view.findViewById(R.id.layout_notification_permission);
         textNotificationStatus = view.findViewById(R.id.text_notification_status);
+
+        setupSpinner(spinnerIconSize, R.array.icon_size_options);
+        setupSpinner(spinnerGridColumns, R.array.grid_columns_options);
+        setupSpinner(spinnerDesktopLayout, R.array.desktop_layout_options);
+        setupSpinner(spinnerTimeFormat, R.array.time_format_options);
+    }
+
+    /**
+     * 使用深色文字样式初始化下拉选项，避免沿用浅色主题的黑色文字导致看不清
+     */
+    private void setupSpinner(Spinner spinner, int optionsRes) {
+        if (spinner == null || getContext() == null) {
+            return;
+        }
+        ArrayAdapter<CharSequence> adapter = ArrayAdapter.createFromResource(
+                requireContext(), optionsRes, R.layout.item_spinner_dark);
+        adapter.setDropDownViewResource(R.layout.item_spinner_dropdown_dark);
+        spinner.setAdapter(adapter);
     }
 
     @Override
@@ -146,9 +165,6 @@ public class SettingsBasicFragment extends Fragment {
                     if (prefs != null) {
                         prefs.edit().putInt(KEY_ICON_SIZE, position).apply();
                     }
-                    if (getContext() != null) {
-                        Toast.makeText(requireContext(), "图标大小已更改", Toast.LENGTH_SHORT).show();
-                    }
                 }
 
                 @Override
@@ -162,9 +178,6 @@ public class SettingsBasicFragment extends Fragment {
                 public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
                     if (prefs != null) {
                         prefs.edit().putInt(KEY_GRID_COLUMNS, position).apply();
-                    }
-                    if (getContext() != null) {
-                        Toast.makeText(requireContext(), "桌面列数已更改", Toast.LENGTH_SHORT).show();
                     }
                 }
 
@@ -180,9 +193,6 @@ public class SettingsBasicFragment extends Fragment {
                     if (prefs != null) {
                         prefs.edit().putInt(KEY_DESKTOP_LAYOUT, position).apply();
                     }
-                    if (getContext() != null) {
-                        Toast.makeText(requireContext(), "桌面布局已更改", Toast.LENGTH_SHORT).show();
-                    }
                 }
 
                 @Override
@@ -197,10 +207,6 @@ public class SettingsBasicFragment extends Fragment {
                     if (prefs != null) {
                         prefs.edit().putInt(KEY_TIME_FORMAT, position).apply();
                     }
-                    if (getContext() != null) {
-                        String format = position == 0 ? "12小时" : "24小时";
-                        Toast.makeText(requireContext(), "时钟格式已更改为" + format, Toast.LENGTH_SHORT).show();
-                    }
                 }
 
                 @Override
@@ -213,9 +219,6 @@ public class SettingsBasicFragment extends Fragment {
                 if (prefs != null) {
                     prefs.edit().putBoolean(KEY_SHOW_APP_NAME, isChecked).apply();
                 }
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), isChecked ? "显示应用名称" : "隐藏应用名称", Toast.LENGTH_SHORT).show();
-                }
             });
         }
 
@@ -224,9 +227,6 @@ public class SettingsBasicFragment extends Fragment {
                 if (prefs != null) {
                     prefs.edit().putBoolean(KEY_SHOW_BADGE, isChecked).apply();
                 }
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), isChecked ? "显示应用角标" : "隐藏应用角标", Toast.LENGTH_SHORT).show();
-                }
             });
         }
 
@@ -234,9 +234,6 @@ public class SettingsBasicFragment extends Fragment {
             switchAutoStart.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 if (prefs != null) {
                     prefs.edit().putBoolean(KEY_AUTO_START, isChecked).apply();
-                }
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), isChecked ? "已开启开机自启" : "已关闭开机自启", Toast.LENGTH_SHORT).show();
                 }
             });
         }

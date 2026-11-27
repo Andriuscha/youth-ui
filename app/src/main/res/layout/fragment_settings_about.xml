@@ -50,7 +50,7 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="@color/dark_tech_bg_light"
+                android:background="@color/settings_divider"
                 android:layout_marginBottom="24dp" />
 
             <!-- 应用介绍 -->
@@ -75,7 +75,7 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="@color/dark_tech_bg_light"
+                android:background="@color/settings_divider"
                 android:layout_marginBottom="24dp" />
 
             <!-- 功能特点 -->
@@ -201,7 +201,7 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="@color/dark_tech_bg_light"
+                android:background="@color/settings_divider"
                 android:layout_marginVertical="24dp" />
 
             <!-- 联系与支持 -->
@@ -246,7 +246,7 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="@color/dark_tech_bg_light"
+                android:background="@color/settings_divider"
                 android:layout_marginVertical="24dp" />
 
             <!-- 版权信息 -->

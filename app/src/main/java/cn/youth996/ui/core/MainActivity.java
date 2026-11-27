@@ -46,6 +46,7 @@ import java.util.Locale;
 import java.util.Set;
 
 import cn.youth996.ui.R;
+import cn.youth996.ui.carcontrol.AcCoreBridge;
 import cn.youth996.ui.manager.CardManager;
 import cn.youth996.ui.manager.MusicPlayerManager;
 import cn.youth996.ui.manager.NotificationMonitor;
@@ -88,6 +89,7 @@ public class MainActivity extends AppCompatActivity {
     // 当前已用画中画窗口替代卡片的包名（用于设置变更时切换/关闭）
     private String appliedMusicPipPackage;
     private String appliedMapPipPackage;
+    private String appliedThirdPipPackage;
     
     // ImageView 组件声明
     private ImageView imgBack;
@@ -218,6 +220,10 @@ public class MainActivity extends AppCompatActivity {
         setupClickListeners();
         updateAcTempDisplay();
 
+        // 空调改为与千古桌面一致：app_process 特权服务内调用 BYD SDK
+        AcCoreBridge.get().ensureStarted(this);
+        refreshAcStateFromCar();
+
         // 启动悬浮窗权限检查（参考BYD Launcher）
         checkOverlayPermission();
 
@@ -269,6 +275,8 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         PipDisplayManager pip = PipDisplayManager.get();
+        boolean threeColumn = DesktopCardSettings.getLayoutMode(this)
+                == DesktopCardSettings.LAYOUT_THREE_COLUMN;
 
         // 音乐卡片
         boolean musicPip = DesktopCardSettings.isMusicPipMode(this);
@@ -290,7 +298,7 @@ public class MainActivity extends AppCompatActivity {
             appliedMusicPipPackage = null;
         }
 
-        // 地图卡片
+        // 地图卡片：三栏布局下缩窄到左栏，给中间栏留出第三栏画中画位置
         boolean mapPip = FloatingWindowManager.isMapPipMode(this);
         String mapPackage = getMapPackage();
         if (mapPip) {
@@ -298,7 +306,7 @@ public class MainActivity extends AppCompatActivity {
                     && pip.isShowing(appliedMapPipPackage)) {
                 pip.hide(appliedMapPipPackage);
             }
-            int[] rect = getPipRect(MAP_PIP_RECT);
+            int[] rect = getPipRect(threeColumn ? MAP_PIP_RECT_THREE : MAP_PIP_RECT);
             if (pip.show(this, mapPackage, rect[0], rect[1], rect[2], rect[3])) {
                 appliedMapPipPackage = mapPackage;
             }
@@ -306,6 +314,29 @@ public class MainActivity extends AppCompatActivity {
             pip.hide(appliedMapPipPackage);
             appliedMapPipPackage = null;
         }
+
+        // 第三栏画中画：仅三栏布局启用，占用中间栏
+        String thirdPackage = DesktopCardSettings.getThirdPipPackage(this);
+        boolean thirdReady = threeColumn
+                && DesktopCardSettings.isThirdPipMode(this)
+                && !thirdPackage.isEmpty()
+                && !thirdPackage.equals(getPackageName())
+                && !thirdPackage.equals(mapPackage)
+                && !thirdPackage.equals(musicPackage);
+        if (thirdReady) {
+            if (appliedThirdPipPackage != null && !appliedThirdPipPackage.equals(thirdPackage)
+                    && pip.isShowing(appliedThirdPipPackage)) {
+                pip.hide(appliedThirdPipPackage);
+            }
+            int[] rect = getPipRect(THIRD_PIP_RECT);
+            if (pip.show(this, thirdPackage, rect[0], rect[1], rect[2], rect[3])) {
+                appliedThirdPipPackage = thirdPackage;
+            }
+        } else if (appliedThirdPipPackage != null) {
+            pip.hide(appliedThirdPipPackage);
+            appliedThirdPipPackage = null;
+        }
+
         refreshFloatingMapButtonIcon();
     }
 
@@ -344,7 +375,9 @@ public class MainActivity extends AppCompatActivity {
         if (pip.isShowing(packageName)) {
             return true;
         }
-        int[] rect = getPipRect(MAP_PIP_RECT);
+        boolean threeColumn = DesktopCardSettings.getLayoutMode(this)
+                == DesktopCardSettings.LAYOUT_THREE_COLUMN;
+        int[] rect = getPipRect(threeColumn ? MAP_PIP_RECT_THREE : MAP_PIP_RECT);
         if (pip.show(this, packageName, rect[0], rect[1], rect[2], rect[3])) {
             appliedMapPipPackage = packageName;
             refreshFloatingMapButtonIcon();
@@ -364,6 +397,15 @@ public class MainActivity extends AppCompatActivity {
             {30f / 2560f, 75f / 1440f, 1723f / 2560f, 999f / 1440f};
     private static final float[] MUSIC_PIP_RECT =
             {1812f / 2560f, 74f / 1440f, 716f / 2560f, 996f / 1440f};
+
+    /**
+     * 三栏布局下的窗口矩形：地图缩窄到左栏，中间栏留给第三栏画中画应用。
+     * 地图 30..820，第三栏 850..1780，音乐仍为 1812..2528。
+     */
+    private static final float[] MAP_PIP_RECT_THREE =
+            {30f / 2560f, 75f / 1440f, 790f / 2560f, 999f / 1440f};
+    private static final float[] THIRD_PIP_RECT =
+            {850f / 2560f, 75f / 1440f, 930f / 2560f, 999f / 1440f};
 
     /**
      * 按屏幕比例换算画中画窗口的像素矩形：x、y、宽、高
@@ -1719,26 +1761,19 @@ public class MainActivity extends AppCompatActivity {
         // 空调开关
         View btnAcPower = findViewById(R.id.btn_ac_power);
         if (btnAcPower != null) {
-            btnAcPower.setOnClickListener(v -> {
-                isAcOn = !isAcOn;
-                String message = isAcOn ? "空调已开启" : "空调已关闭";
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-                updateAcTempDisplay();
-            });
+            btnAcPower.setOnClickListener(v -> sendAcCommand("power", isAcOn ? 0 : 1));
         }
 
         // 温度减小
         View btnAcMinus = findViewById(R.id.btn_ac_minus);
         if (btnAcMinus != null) {
             btnAcMinus.setOnClickListener(v -> {
-                if (isAcOn && currentTemp > MIN_TEMP) {
-                    currentTemp--;
-                    updateAcTempDisplay();
-                    Toast.makeText(this, "温度: " + currentTemp + "°C", Toast.LENGTH_SHORT).show();
-                } else if (!isAcOn) {
+                if (!isAcOn) {
                     Toast.makeText(this, "请先开启空调", Toast.LENGTH_SHORT).show();
-                } else {
+                } else if (currentTemp <= MIN_TEMP) {
                     Toast.makeText(this, "已达到最低温度", Toast.LENGTH_SHORT).show();
+                } else {
+                    sendAcCommand("temp", currentTemp - 1);
                 }
             });
         }
@@ -1747,14 +1782,12 @@ public class MainActivity extends AppCompatActivity {
         View btnAcPlus = findViewById(R.id.btn_ac_plus);
         if (btnAcPlus != null) {
             btnAcPlus.setOnClickListener(v -> {
-                if (isAcOn && currentTemp < MAX_TEMP) {
-                    currentTemp++;
-                    updateAcTempDisplay();
-                    Toast.makeText(this, "温度: " + currentTemp + "°C", Toast.LENGTH_SHORT).show();
-                } else if (!isAcOn) {
+                if (!isAcOn) {
                     Toast.makeText(this, "请先开启空调", Toast.LENGTH_SHORT).show();
-                } else {
+                } else if (currentTemp >= MAX_TEMP) {
                     Toast.makeText(this, "已达到最高温度", Toast.LENGTH_SHORT).show();
+                } else {
+                    sendAcCommand("temp", currentTemp + 1);
                 }
             });
         }
@@ -1762,57 +1795,32 @@ public class MainActivity extends AppCompatActivity {
         // 前挡风除霜
         View btnDefrostFront = findViewById(R.id.btn_defrost_front);
         if (btnDefrostFront != null) {
-            btnDefrostFront.setOnClickListener(v -> {
-                isFrontDefrostOn = !isFrontDefrostOn;
-                String message = isFrontDefrostOn ? "前挡风除霜已开启" : "前挡风除霜已关闭";
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-                // 切换高亮图标 + 青色激活态（参考叁迪UI）
-                loadImageFromAssets(isFrontDefrostOn
-                        ? "webui/img/navbar/ac_bar_front_defrost1.png"
-                        : "webui/img/navbar/ac_bar_front_defrost0.png", imgDefrostFront);
-                setAcIconActive(imgDefrostFront, isFrontDefrostOn);
-            });
+            btnDefrostFront.setOnClickListener(v ->
+                    sendAcCommand("frontDefrost", isFrontDefrostOn ? 0 : 1));
         }
 
         // 后挡风玻璃除霜
         View btnDefrostRear = findViewById(R.id.btn_defrost_rear);
         if (btnDefrostRear != null) {
-            btnDefrostRear.setOnClickListener(v -> {
-                isRearDefrostOn = !isRearDefrostOn;
-                String message = isRearDefrostOn ? "后挡风玻璃除霜已开启" : "后挡风玻璃除霜已关闭";
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-                // 青色激活态（参考叁迪UI）
-                setAcIconActive(imgDefrostRear, isRearDefrostOn);
-            });
+            btnDefrostRear.setOnClickListener(v ->
+                    sendAcCommand("rearDefrost", isRearDefrostOn ? 0 : 1));
         }
 
         // 空调吹风角度调节
         View btnAirDirection = findViewById(R.id.btn_air_direction);
         if (btnAirDirection != null) {
-            btnAirDirection.setOnClickListener(v -> {
-                airDirection = (airDirection + 1) % 8;
-                updateAirDirectionIcon();
-                String[] directions = {"模式1", "模式2", "模式3", "模式4", "模式5", "模式6", "模式7", "模式8"};
-                Toast.makeText(this, "当前风向: " + directions[airDirection], Toast.LENGTH_SHORT).show();
-            });
+            btnAirDirection.setOnClickListener(v ->
+                    sendAcCommand("mode", (airDirection + 1) % 8));
         }
 
         // 空调风速调节（左减右加）
         View btnWindMinus = findViewById(R.id.btn_wind_minus);
         if (btnWindMinus != null) {
             btnWindMinus.setOnClickListener(v -> {
-                if (windLevel > 0) {
-                    windLevel--;
-                    updateWindLevelIcon();
-                    // 参考叁迪UI：风量减到 0 时联动关闭空调
-                    if (windLevel == 0 && isAcOn) {
-                        isAcOn = false;
-                        updateAcTempDisplay();
-                    }
-                    String message = windLevel == 0 ? "风速已关闭" : "当前风速: " + windLevel + "档";
-                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-                } else {
+                if (windLevel <= 0) {
                     Toast.makeText(this, "风速已关闭", Toast.LENGTH_SHORT).show();
+                } else {
+                    sendAcCommand("wind", windLevel - 1);
                 }
             });
         }
@@ -1820,12 +1828,10 @@ public class MainActivity extends AppCompatActivity {
         View btnWindPlus = findViewById(R.id.btn_wind_plus);
         if (btnWindPlus != null) {
             btnWindPlus.setOnClickListener(v -> {
-                if (windLevel < 7) {
-                    windLevel++;
-                    updateWindLevelIcon();
-                    Toast.makeText(this, "当前风速: " + windLevel + "档", Toast.LENGTH_SHORT).show();
-                } else {
+                if (windLevel >= 7) {
                     Toast.makeText(this, "已达到最高风速", Toast.LENGTH_SHORT).show();
+                } else {
+                    sendAcCommand("wind", windLevel + 1);
                 }
             });
         }
@@ -1933,8 +1939,10 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "请先安装高德地图车机版", Toast.LENGTH_SHORT).show();
             return;
         }
-        // 地图画中画使用调校好的固定矩形
-        int[] rect = getPipRect(MAP_PIP_RECT);
+        // 地图画中画使用调校好的固定矩形（三栏布局时为缩窄后的左栏）
+        boolean threeColumn = DesktopCardSettings.getLayoutMode(this)
+                == DesktopCardSettings.LAYOUT_THREE_COLUMN;
+        int[] rect = getPipRect(threeColumn ? MAP_PIP_RECT_THREE : MAP_PIP_RECT);
         boolean shown = rect[2] > 0
                 ? PipDisplayManager.get().show(this, mapPackage, rect[0], rect[1], rect[2], rect[3])
                 : PipDisplayManager.get().show(this, mapPackage);
@@ -1943,6 +1951,66 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "画中画地图已显示", Toast.LENGTH_SHORT).show();
         }
         refreshFloatingMapButtonIcon();
+    }
+
+    /**
+     * 从车机读取空调状态并刷新界面（不可用时保持当前显示，不打扰用户）
+     */
+    private void refreshAcStateFromCar() {
+        AcCoreBridge.get().requestState(this, (success, message, state) -> {
+            if (success && state != null) {
+                applyAcState(state);
+            }
+        });
+    }
+
+    /**
+     * 把车机返回的空调状态同步到本地字段与界面
+     */
+    private void applyAcState(AcCoreBridge.AcState state) {
+        if (state.power >= 0) {
+            isAcOn = state.power != 0;
+        }
+        if (state.temp >= MIN_TEMP && state.temp <= MAX_TEMP) {
+            currentTemp = state.temp;
+        }
+        if (state.wind >= 0) {
+            windLevel = state.wind;
+        }
+        if (state.mode >= 0) {
+            airDirection = state.mode % 8;
+        }
+        if (state.frontDefrost >= 0) {
+            isFrontDefrostOn = state.frontDefrost != 0;
+        }
+        if (state.rearDefrost >= 0) {
+            isRearDefrostOn = state.rearDefrost != 0;
+        }
+        updateAcTempDisplay();
+        updateWindLevelIcon();
+        updateAirDirectionIcon();
+        loadImageFromAssets(isFrontDefrostOn
+                ? "webui/img/navbar/ac_bar_front_defrost1.png"
+                : "webui/img/navbar/ac_bar_front_defrost0.png", imgDefrostFront);
+        setAcIconActive(imgDefrostFront, isFrontDefrostOn);
+        setAcIconActive(imgDefrostRear, isRearDefrostOn);
+    }
+
+    /**
+     * 下发空调命令到车机，成功后按回读状态刷新界面
+     */
+    private void sendAcCommand(String key, int value) {
+        AcCoreBridge.get().setValue(this, key, value, (success, message, state) -> {
+            if (!success) {
+                Toast.makeText(this, "空调控制失败：" + message, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (state != null) {
+                applyAcState(state);
+            } else {
+                refreshAcStateFromCar();
+            }
+        });
     }
 
     private void updateAcTempDisplay() {

@@ -27,6 +27,17 @@
     <color name="dark_tech_accent">#00D4FF</color>
     <color name="dark_tech_text">#FFFFFF</color>
     <color name="dark_tech_text_secondary">#B0B0B0</color>
+
+    <!-- 设置面板配色（不透明背景，避免透出壁纸影响可读性） -->
+    <color name="settings_bg">#FF151B2B</color>
+    <color name="settings_bg_sidebar">#FF1D2536</color>
+    <color name="settings_field_bg">#FF232C40</color>
+    <color name="settings_field_stroke">#3DFFFFFF</color>
+    <color name="settings_tab_text_checked">#FF08131F</color>
+    <color name="settings_divider">#26FFFFFF</color>
+    <color name="settings_switch_track_off">#59FFFFFF</color>
+    <color name="settings_switch_thumb_on">#FFFFFFFF</color>
+    <color name="settings_switch_thumb_off">#FF8A93A6</color>
     
     <color name="taskbar_background">#E3F2FD</color>
     <color name="taskbar_icon_tint">#1976D2</color>

@@ -1,18 +1,24 @@
 package cn.youth996.ui.settings;
 
+import android.Manifest;
+import android.app.AppOpsManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Process;
 import android.provider.Settings;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -25,6 +31,7 @@ import cn.youth996.ui.R;
 import cn.youth996.ui.adb.AdbProtocolClient;
 import cn.youth996.ui.core.DesktopCardSettings;
 import cn.youth996.ui.core.FloatingWindowManager;
+import cn.youth996.ui.core.MainActivity;
 import cn.youth996.ui.receiver.BootReceiver;
 
 public class SettingsSystemFragment extends Fragment {
@@ -47,8 +54,12 @@ public class SettingsSystemFragment extends Fragment {
     private Switch switchMobileData;
     private Switch switchTouchSound;
     private Switch switchVibration;
-    private LinearLayout layoutAdbPermission;
-    private LinearLayout layoutSetHome;
+    private Switch switchAdbAuthorized;
+    private TextView textAdbStatus;
+    private Switch switchDefaultLauncher;
+    private TextView textHomeStatus;
+    /** 程序刷新开关状态时，跳过监听回调，避免与真实状态互相覆盖 */
+    private boolean bindingPermissionSwitches;
     private LinearLayout layoutFloatMapApp;
     private ImageView imgFloatMapIcon;
     private TextView textFloatMapPackage;
@@ -57,6 +68,15 @@ public class SettingsSystemFragment extends Fragment {
     private ImageView imgMusicIcon;
     private TextView textMusicPackage;
     private Switch switchMusicPipMode;
+
+    private RadioGroup radioGroupLayoutMode;
+    private RadioButton radioLayoutTwo;
+    private RadioButton radioLayoutThree;
+    private LinearLayout groupThirdPip;
+    private LinearLayout layoutThirdPipApp;
+    private ImageView imgThirdPipIcon;
+    private TextView textThirdPipPackage;
+    private Switch switchThirdPipMode;
 
     private SharedPreferences prefs;
 
@@ -91,8 +111,10 @@ public class SettingsSystemFragment extends Fragment {
         switchMobileData = view.findViewById(R.id.switch_mobile_data);
         switchTouchSound = view.findViewById(R.id.switch_touch_sound);
         switchVibration = view.findViewById(R.id.switch_vibration);
-        layoutAdbPermission = view.findViewById(R.id.layout_adb_permission);
-        layoutSetHome = view.findViewById(R.id.layout_set_home);
+        switchAdbAuthorized = view.findViewById(R.id.switch_adb_authorized);
+        textAdbStatus = view.findViewById(R.id.text_adb_status);
+        switchDefaultLauncher = view.findViewById(R.id.switch_default_launcher);
+        textHomeStatus = view.findViewById(R.id.text_home_status);
         layoutFloatMapApp = view.findViewById(R.id.layout_float_map_app);
         imgFloatMapIcon = view.findViewById(R.id.img_float_map_icon);
         textFloatMapPackage = view.findViewById(R.id.text_float_map_package);
@@ -101,6 +123,15 @@ public class SettingsSystemFragment extends Fragment {
         imgMusicIcon = view.findViewById(R.id.img_music_icon);
         textMusicPackage = view.findViewById(R.id.text_music_package);
         switchMusicPipMode = view.findViewById(R.id.switch_music_pip_mode);
+
+        radioGroupLayoutMode = view.findViewById(R.id.radio_group_layout_mode);
+        radioLayoutTwo = view.findViewById(R.id.radio_layout_two);
+        radioLayoutThree = view.findViewById(R.id.radio_layout_three);
+        groupThirdPip = view.findViewById(R.id.group_third_pip);
+        layoutThirdPipApp = view.findViewById(R.id.layout_third_pip_app);
+        imgThirdPipIcon = view.findViewById(R.id.img_third_pip_icon);
+        textThirdPipPackage = view.findViewById(R.id.text_third_pip_package);
+        switchThirdPipMode = view.findViewById(R.id.switch_third_pip_mode);
     }
 
     private void loadSettings() {
@@ -132,6 +163,207 @@ public class SettingsSystemFragment extends Fragment {
 
         refreshFloatMapApp();
         refreshMusicApp();
+
+        int layoutMode = DesktopCardSettings.getLayoutMode(requireContext());
+        if (radioLayoutTwo != null) {
+            radioLayoutTwo.setChecked(layoutMode == DesktopCardSettings.LAYOUT_TWO_COLUMN);
+        }
+        if (radioLayoutThree != null) {
+            radioLayoutThree.setChecked(layoutMode == DesktopCardSettings.LAYOUT_THREE_COLUMN);
+        }
+        if (switchThirdPipMode != null) {
+            switchThirdPipMode.setChecked(DesktopCardSettings.isThirdPipMode(requireContext()));
+        }
+        updateLayoutModeUi(layoutMode);
+        refreshThirdPipApp();
+    }
+
+    /**
+     * 根据布局模式显示/隐藏三栏布局专属项
+     */
+    private void updateLayoutModeUi(int layoutMode) {
+        if (groupThirdPip != null) {
+            groupThirdPip.setVisibility(layoutMode == DesktopCardSettings.LAYOUT_THREE_COLUMN
+                    ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        // 首次展示以及从系统设置页返回后，刷新两个权限开关的真实状态
+        refreshPermissionSwitches();
+    }
+
+    /**
+     * 同步 ADB 授权 / 默认桌面开关的真实状态
+     */
+    private void refreshPermissionSwitches() {
+        if (getContext() == null) return;
+
+        boolean adbAuthorized = isAdbAuthorized();
+        bindingPermissionSwitches = true;
+        if (switchAdbAuthorized != null) {
+            switchAdbAuthorized.setChecked(adbAuthorized);
+        }
+        if (textAdbStatus != null) {
+            textAdbStatus.setText(adbAuthorized
+                    ? "已授权：通知监听、无障碍等特殊权限已生效"
+                    : "未授权，开启开关自动授权");
+        }
+
+        boolean defaultLauncher = isDefaultLauncher();
+        if (switchDefaultLauncher != null) {
+            switchDefaultLauncher.setChecked(defaultLauncher);
+        }
+        if (textHomeStatus != null) {
+            textHomeStatus.setText(defaultLauncher
+                    ? "当前已是默认桌面"
+                    : "未设为默认桌面，开启开关后选择Youth桌面");
+        }
+        bindingPermissionSwitches = false;
+    }
+
+    /**
+     * ADB 授权是否完整生效（写设置、悬浮窗、用量统计、通知监听、无障碍）
+     */
+    private boolean isAdbAuthorized() {
+        if (getContext() == null) return false;
+        Context context = requireContext();
+        try {
+            if (!Settings.System.canWrite(context)) {
+                return false;
+            }
+            if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                return false;
+            }
+
+            AppOpsManager appOps = (AppOpsManager) context.getSystemService(Context.APP_OPS_SERVICE);
+            if (appOps != null) {
+                int uid = Process.myUid();
+                String pkg = context.getPackageName();
+                if (appOps.checkOpNoThrow(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, uid, pkg)
+                        != AppOpsManager.MODE_ALLOWED) {
+                    return false;
+                }
+                if (appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, uid, pkg)
+                        != AppOpsManager.MODE_ALLOWED) {
+                    return false;
+                }
+            }
+
+            String listeners = Settings.Secure.getString(context.getContentResolver(),
+                    "enabled_notification_listeners");
+            if (listeners == null || !listeners.contains(context.getPackageName())) {
+                return false;
+            }
+
+            String accessibility = Settings.Secure.getString(context.getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            return accessibility != null
+                    && accessibility.contains(context.getPackageName() + "/")
+                    && accessibility.contains("YouthAccessibilityService");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * 当前是否为默认桌面（HOME）
+     */
+    private boolean isDefaultLauncher() {
+        if (getContext() == null) return false;
+        try {
+            Intent homeIntent = new Intent(Intent.ACTION_MAIN);
+            homeIntent.addCategory(Intent.CATEGORY_HOME);
+            ResolveInfo resolveInfo = requireContext().getPackageManager()
+                    .resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY);
+            return resolveInfo != null
+                    && resolveInfo.activityInfo != null
+                    && requireContext().getPackageName().equals(resolveInfo.activityInfo.packageName);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void confirmRevokeAdbAuthorized() {
+        if (getContext() == null) return;
+        new android.app.AlertDialog.Builder(requireContext())
+                .setTitle("关闭ADB授权")
+                .setMessage("将撤销通过ADB授予的通知监听、无障碍、悬浮窗等特殊权限，"
+                        + "画中画与通知控制等功能可能失效。\n\n确定要关闭吗？")
+                .setPositiveButton("撤销授权", (dialog, which) -> revokeAdbAuthorized())
+                .setNegativeButton("取消", (dialog, which) -> refreshPermissionSwitches())
+                .setOnCancelListener(dialog -> refreshPermissionSwitches())
+                .show();
+    }
+
+    private void revokeAdbAuthorized() {
+        if (getContext() == null) return;
+        String packageName = requireContext().getPackageName();
+        new AdbProtocolClient(requireContext(), "127.0.0.1", 5555)
+                .revokePermissions(packageName, new AdbProtocolClient.AdbCallback() {
+                    @Override
+                    public void onConnectionSuccess() {}
+
+                    @Override
+                    public void onConnectionFailed(String error) {
+                        if (getActivity() == null) return;
+                        requireActivity().runOnUiThread(() -> {
+                            showResultDialog("撤销失败",
+                                    "无法连接本机ADB端口（127.0.0.1:5555）：\n" + error
+                                            + "\n\n请确认车机已开启ADB调试。");
+                        });
+                    }
+
+                    @Override
+                    public void onCommandExecuted(boolean success, String output) {
+                        if (getActivity() == null) return;
+                        saveAdbNotificationAuthorized(requireContext(), false);
+                        saveAdbAccessibilityAuthorized(requireContext(), false);
+                        requireActivity().runOnUiThread(() ->
+                                showResultDialog("撤销完成", output));
+                    }
+
+                    @Override
+                    public void onPermissionGranted() {}
+                });
+    }
+
+    private void showResultDialog(String title, String message) {
+        if (getContext() == null) return;
+        new android.app.AlertDialog.Builder(requireContext())
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton("确定", (dialog, which) -> refreshPermissionSwitches())
+                .setOnCancelListener(dialog -> refreshPermissionSwitches())
+                .show();
+    }
+
+    private void confirmSwitchAwayFromHome() {
+        if (getContext() == null) return;
+        new android.app.AlertDialog.Builder(requireContext())
+                .setTitle("切换默认桌面")
+                .setMessage("默认桌面需要在系统设置中更换，打开设置后选择其它桌面应用即可。")
+                .setPositiveButton("去设置", (dialog, which) -> openHomeSettings())
+                .setNegativeButton("取消", (dialog, which) -> refreshPermissionSwitches())
+                .setOnCancelListener(dialog -> refreshPermissionSwitches())
+                .show();
+    }
+
+    private void openHomeSettings() {
+        if (getContext() == null) return;
+        try {
+            startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+            } catch (Exception ignored) {
+                Toast.makeText(requireContext(), "无法打开系统设置，请手动设置默认桌面",
+                        Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     private void setupListeners() {
@@ -139,9 +371,6 @@ public class SettingsSystemFragment extends Fragment {
             switchShowStatusbar.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 if (prefs != null) {
                     prefs.edit().putBoolean(KEY_SHOW_STATUSBAR, isChecked).apply();
-                }
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), isChecked ? "已显示状态栏" : "已隐藏状态栏", Toast.LENGTH_SHORT).show();
                 }
             });
         }
@@ -151,9 +380,6 @@ public class SettingsSystemFragment extends Fragment {
                 if (prefs != null) {
                     prefs.edit().putBoolean(KEY_SHOW_NAVBAR, isChecked).apply();
                 }
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), isChecked ? "已显示导航栏" : "已隐藏导航栏", Toast.LENGTH_SHORT).show();
-                }
             });
         }
 
@@ -161,9 +387,6 @@ public class SettingsSystemFragment extends Fragment {
             switchKeepScreenOn.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 if (prefs != null) {
                     prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, isChecked).apply();
-                }
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), isChecked ? "已开启屏幕常亮" : "已关闭屏幕常亮", Toast.LENGTH_SHORT).show();
                 }
             });
         }
@@ -173,9 +396,6 @@ public class SettingsSystemFragment extends Fragment {
                 if (prefs != null) {
                     prefs.edit().putBoolean(KEY_WIFI, isChecked).apply();
                 }
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), isChecked ? "WiFi 已开启" : "WiFi 已关闭", Toast.LENGTH_SHORT).show();
-                }
             });
         }
 
@@ -183,9 +403,6 @@ public class SettingsSystemFragment extends Fragment {
             switchBluetooth.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 if (prefs != null) {
                     prefs.edit().putBoolean(KEY_BLUETOOTH, isChecked).apply();
-                }
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), isChecked ? "蓝牙 已开启" : "蓝牙 已关闭", Toast.LENGTH_SHORT).show();
                 }
             });
         }
@@ -195,9 +412,6 @@ public class SettingsSystemFragment extends Fragment {
                 if (prefs != null) {
                     prefs.edit().putBoolean(KEY_MOBILE_DATA, isChecked).apply();
                 }
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), isChecked ? "移动数据 已开启" : "移动数据 已关闭", Toast.LENGTH_SHORT).show();
-                }
             });
         }
 
@@ -205,9 +419,6 @@ public class SettingsSystemFragment extends Fragment {
             switchTouchSound.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 if (prefs != null) {
                     prefs.edit().putBoolean(KEY_TOUCH_SOUND, isChecked).apply();
-                }
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), isChecked ? "触摸声音 已开启" : "触摸声音 已关闭", Toast.LENGTH_SHORT).show();
                 }
             });
         }
@@ -217,18 +428,34 @@ public class SettingsSystemFragment extends Fragment {
                 if (prefs != null) {
                     prefs.edit().putBoolean(KEY_VIBRATION, isChecked).apply();
                 }
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), isChecked ? "振动反馈 已开启" : "振动反馈 已关闭", Toast.LENGTH_SHORT).show();
+            });
+        }
+
+        if (switchAdbAuthorized != null) {
+            switchAdbAuthorized.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (bindingPermissionSwitches || getContext() == null) return;
+                if (isChecked) {
+                    if (isAdbAuthorized()) return;
+                    showAdbPermissionDialog();
+                } else {
+                    confirmRevokeAdbAuthorized();
                 }
             });
         }
 
-        if (layoutAdbPermission != null) {
-            layoutAdbPermission.setOnClickListener(v -> showAdbPermissionDialog());
-        }
-
-        if (layoutSetHome != null) {
-            layoutSetHome.setOnClickListener(v -> setAsHomeLauncher());
+        if (switchDefaultLauncher != null) {
+            switchDefaultLauncher.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (bindingPermissionSwitches || getContext() == null) return;
+                if (isChecked) {
+                    if (!isDefaultLauncher()) {
+                        setAsHomeLauncher();
+                    }
+                } else {
+                    if (isDefaultLauncher()) {
+                        confirmSwitchAwayFromHome();
+                    }
+                }
+            });
         }
 
         if (layoutFloatMapApp != null) {
@@ -247,10 +474,6 @@ public class SettingsSystemFragment extends Fragment {
                 if (isChecked && DesktopCardSettings.getMusicPackage(requireContext()).isEmpty()) {
                     Toast.makeText(requireContext(), "请先选择默认音乐应用",
                             Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(requireContext(),
-                            isChecked ? "音乐卡片已切换为画中画" : "音乐卡片已恢复",
-                            Toast.LENGTH_SHORT).show();
                 }
             });
         }
@@ -264,9 +487,40 @@ public class SettingsSystemFragment extends Fragment {
                     FloatingWindowManager.hideAmapFloatMap(requireContext());
                 }
                 applyCardPipSettings();
-                Toast.makeText(requireContext(),
-                        isChecked ? "已切换为画中画地图模式" : "已关闭画中画地图模式",
-                        Toast.LENGTH_SHORT).show();
+            });
+        }
+
+        if (radioGroupLayoutMode != null) {
+            radioGroupLayoutMode.setOnCheckedChangeListener((group, checkedId) -> {
+                if (getContext() == null) return;
+                if (checkedId != R.id.radio_layout_two && checkedId != R.id.radio_layout_three) {
+                    return;
+                }
+                int mode = checkedId == R.id.radio_layout_three
+                        ? DesktopCardSettings.LAYOUT_THREE_COLUMN
+                        : DesktopCardSettings.LAYOUT_TWO_COLUMN;
+                updateLayoutModeUi(mode);
+                if (DesktopCardSettings.getLayoutMode(requireContext()) != mode) {
+                    DesktopCardSettings.setLayoutMode(requireContext(), mode);
+                    applyCardPipSettings();
+                }
+            });
+        }
+
+        if (layoutThirdPipApp != null) {
+            layoutThirdPipApp.setOnClickListener(v -> showThirdPipAppPickerDialog());
+        }
+
+        if (switchThirdPipMode != null) {
+            switchThirdPipMode.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (getContext() == null) return;
+                if (isChecked && DesktopCardSettings.getThirdPipPackage(requireContext()).isEmpty()) {
+                    buttonView.setChecked(false);
+                    showThirdPipAppPickerDialog();
+                    return;
+                }
+                DesktopCardSettings.setThirdPipMode(requireContext(), isChecked);
+                applyCardPipSettings();
             });
         }
     }
@@ -359,6 +613,52 @@ public class SettingsSystemFragment extends Fragment {
     }
 
     /**
+     * 弹出已安装应用列表，选择三栏布局中间栏的画中画应用
+     */
+    private void showThirdPipAppPickerDialog() {
+        showAppPickerDialog("选择第三栏画中画应用",
+                DesktopCardSettings.getThirdPipPackage(requireContext()),
+                packageName -> {
+                    DesktopCardSettings.setThirdPipPackage(requireContext(), packageName);
+                    DesktopCardSettings.setThirdPipMode(requireContext(), true);
+                    if (switchThirdPipMode != null) {
+                        switchThirdPipMode.setChecked(true);
+                    }
+                    refreshThirdPipApp();
+                    applyCardPipSettings();
+                });
+    }
+
+    /**
+     * 回显第三栏画中画应用（图标 + 应用名）
+     */
+    private void refreshThirdPipApp() {
+        if (getContext() == null || textThirdPipPackage == null) return;
+
+        String packageName = DesktopCardSettings.getThirdPipPackage(requireContext());
+        if (packageName.isEmpty()) {
+            textThirdPipPackage.setText("未选择");
+            if (imgThirdPipIcon != null) {
+                imgThirdPipIcon.setImageDrawable(null);
+            }
+            return;
+        }
+        try {
+            PackageManager pm = requireContext().getPackageManager();
+            android.content.pm.ApplicationInfo info = pm.getApplicationInfo(packageName, 0);
+            textThirdPipPackage.setText(pm.getApplicationLabel(info));
+            if (imgThirdPipIcon != null) {
+                imgThirdPipIcon.setImageDrawable(pm.getApplicationIcon(info));
+            }
+        } catch (Exception e) {
+            textThirdPipPackage.setText(packageName);
+            if (imgThirdPipIcon != null) {
+                imgThirdPipIcon.setImageDrawable(null);
+            }
+        }
+    }
+
+    /**
      * 通用应用选择弹窗
      */
     private void showAppPickerDialog(String title, String currentPackage,
@@ -428,7 +728,8 @@ public class SettingsSystemFragment extends Fragment {
             .setMessage("选择授权方式：")
             .setPositiveButton("自动执行授权", (dialog, which) -> executeAdbGrant())
             .setNeutralButton("查看连接命令", (dialog, which) -> showAdbCommands(localIp, packageName))
-            .setNegativeButton("取消", null)
+            .setNegativeButton("取消", (dialog, which) -> refreshPermissionSwitches())
+            .setOnCancelListener(dialog -> refreshPermissionSwitches())
             .show();
     }
 
@@ -436,8 +737,9 @@ public class SettingsSystemFragment extends Fragment {
         String adbCommands = "【1. 设备连接】\n" +
             "adb connect " + localIp + ":5555\n\n" +
             "【2. 授予权限】\n" +
-            "adb shell pm grant " + packageName + " android.permission.WRITE_SETTINGS\n\n" +
-            "adb shell appops set " + packageName + " SYSTEM_ALERT_WINDOW allow";
+            "adb shell appops set " + packageName + " WRITE_SETTINGS allow\n\n" +
+            "adb shell appops set " + packageName + " SYSTEM_ALERT_WINDOW allow\n\n" +
+            "adb shell appops set " + packageName + " GET_USAGE_STATS allow";
 
         new android.app.AlertDialog.Builder(requireContext())
             .setTitle("ADB命令")
@@ -454,15 +756,15 @@ public class SettingsSystemFragment extends Fragment {
         if (getContext() == null) return;
         
         String packageName = requireContext().getPackageName();
-        String deviceIp = getLocalIpAddress();
+        // 本机 ADB 环回端口，比局域网 IP 更可靠
+        String deviceIp = "127.0.0.1";
         
         new android.app.AlertDialog.Builder(requireContext())
             .setTitle("ADB协议授权")
-            .setMessage("将通过ADB协议直接连接车机端口并授予权限\n\n" +
+            .setMessage("将通过本机ADB端口直接授权：\n\n" +
                        "车机地址: " + deviceIp + ":5555\n\n" +
                        "请确保：\n" +
-                       "✓ 车机已开启ADB端口\n" +
-                       "✓ 设备IP正确")
+                       "✓ 车机已开启ADB调试（5555端口）")
             .setPositiveButton("开始连接", (dialog, which) -> {
                 Toast.makeText(requireContext(), "正在连接ADB服务...", Toast.LENGTH_SHORT).show();
                 
@@ -477,46 +779,30 @@ public class SettingsSystemFragment extends Fragment {
                     
                     @Override
                     public void onConnectionFailed(String error) {
+                        if (getActivity() == null) return;
                         requireActivity().runOnUiThread(() -> {
-                            new android.app.AlertDialog.Builder(requireContext())
-                                .setTitle("连接失败")
-                                .setMessage(error)
-                                .setPositiveButton("确定", null)
-                                .show();
+                            showResultDialog("连接失败", error
+                                    + "\n\n请确认车机已开启ADB调试（127.0.0.1:5555）。");
                         });
                     }
                     
                     @Override
                     public void onCommandExecuted(boolean success, String output) {
-                        requireActivity().runOnUiThread(() -> {
-                            new android.app.AlertDialog.Builder(requireContext())
-                                .setTitle(success ? "授权完成" : "授权结果")
-                                .setMessage(output)
-                                .setPositiveButton("确定", null)
-                                .show();
-                        });
+                        if (getActivity() == null) return;
+                        requireActivity().runOnUiThread(() ->
+                                showResultDialog(success ? "授权完成" : "授权结果", output));
                     }
                     
                     @Override
                     public void onPermissionGranted() {
+                        if (getActivity() == null) return;
                         requireActivity().runOnUiThread(() -> {
-                            // 保存ADB授权标记，用于应用重启后恢复通知监听器
+                            // 保存ADB授权标记，用于应用重启后恢复通知监听器与无障碍服务
                             saveAdbNotificationAuthorized(requireContext(), true);
-                            
-                            // 保存ADB无障碍服务授权标记，用于应用重启后恢复无障碍服务
                             saveAdbAccessibilityAuthorized(requireContext(), true);
-                            
-                            // ADB 权限授予完成，所有权限已通过ADB设置
-                            new android.app.AlertDialog.Builder(requireContext())
-                                .setTitle("授权完成")
-                                .setMessage("✓ 所有权限已通过ADB授予完成！\n\n" +
-                                    "已授权：\n" +
-                                    "• 通知访问权限\n" +
-                                    "• 无障碍服务权限\n\n" +
-                                    "应用将自动重启以激活服务...")
-                                .setPositiveButton("确定", null)
-                                .show();
-                            
+
+                            refreshPermissionSwitches();
+
                             android.os.Handler mainHandler = new android.os.Handler(requireContext().getMainLooper());
                             mainHandler.postDelayed(() -> {
                                 restartMusicListening();
@@ -525,7 +811,8 @@ public class SettingsSystemFragment extends Fragment {
                     }
                 });
             })
-            .setNegativeButton("取消", null)
+            .setNegativeButton("取消", (dialog, which) -> refreshPermissionSwitches())
+            .setOnCancelListener(dialog -> refreshPermissionSwitches())
             .show();
     }
 
@@ -598,39 +885,45 @@ public class SettingsSystemFragment extends Fragment {
         }
     }
 
+    /**
+     * 设置默认桌面：优先通过本机 ADB 设置，失败时回退到系统默认应用设置页
+     */
     private void setAsHomeLauncher() {
         if (getContext() == null) return;
+        String component = requireContext().getPackageName() + "/" + MainActivity.class.getName();
 
-        try {
-            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-            intent.setData(Uri.parse("package:" + requireContext().getPackageName()));
+        new AdbProtocolClient(requireContext(), "127.0.0.1", 5555)
+                .executeShellCommands(new String[]{"cmd package set-home-activity " + component},
+                        new AdbProtocolClient.AdbCallback() {
+                            @Override
+                            public void onConnectionSuccess() {}
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Intent homeIntent = new Intent(Intent.ACTION_MAIN);
-                homeIntent.addCategory(Intent.CATEGORY_HOME);
-                homeIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+                            @Override
+                            public void onConnectionFailed(String error) {
+                                if (getActivity() == null) return;
+                                requireActivity().runOnUiThread(this::stillNotDefaultHome);
+                            }
 
-                PackageManager pm = requireContext().getPackageManager();
-                var resolveInfo = pm.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY);
+                            @Override
+                            public void onCommandExecuted(boolean success, String output) {
+                                if (getActivity() == null) return;
+                                requireActivity().runOnUiThread(this::stillNotDefaultHome);
+                            }
 
-                if (resolveInfo != null && resolveInfo.activityInfo != null) {
-                    intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                    intent.setData(Uri.parse("package:" + resolveInfo.activityInfo.packageName));
-                }
-            }
+                            private void stillNotDefaultHome() {
+                                new android.os.Handler(requireContext().getMainLooper())
+                                        .postDelayed(() -> {
+                                            if (isDefaultLauncher()) {
+                                                refreshPermissionSwitches();
+                                            } else {
+                                                openHomeSettings();
+                                            }
+                                        }, 600);
+                            }
 
-            startActivity(intent);
-            Toast.makeText(requireContext(), "请在设置中将Youth桌面设为默认桌面", Toast.LENGTH_LONG).show();
-        } catch (Exception e) {
-            e.printStackTrace();
-            try {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS);
-                startActivity(intent);
-                Toast.makeText(requireContext(), "请选择Youth桌面作为默认桌面", Toast.LENGTH_LONG).show();
-            } catch (Exception ex) {
-                Toast.makeText(requireContext(), "无法打开设置，请手动设置", Toast.LENGTH_SHORT).show();
-            }
-        }
+                            @Override
+                            public void onPermissionGranted() {}
+                        });
     }
     
     /**

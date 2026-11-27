@@ -86,10 +86,6 @@ public class SettingsThemeFragment extends Fragment {
                 if (prefs != null) {
                     int mode = (checkedId == R.id.radio_light) ? 0 : 1;
                     prefs.edit().putInt(KEY_THEME_MODE, mode).apply();
-                    if (getContext() != null) {
-                        String themeName = (mode == 0) ? "浅色模式" : "深色模式";
-                        Toast.makeText(requireContext(), "已切换到" + themeName, Toast.LENGTH_SHORT).show();
-                    }
                 }
             });
         }

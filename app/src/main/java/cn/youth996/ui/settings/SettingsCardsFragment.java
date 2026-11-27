@@ -7,7 +7,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.SeekBar;
 import android.widget.Switch;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -79,9 +78,6 @@ public class SettingsCardsFragment extends Fragment {
                 if (prefs != null) {
                     prefs.edit().putBoolean(KEY_SHOW_CARDS, isChecked).apply();
                 }
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), isChecked ? "已显示桌面卡片" : "已隐藏桌面卡片", Toast.LENGTH_SHORT).show();
-                }
             });
         }
 
@@ -89,9 +85,6 @@ public class SettingsCardsFragment extends Fragment {
             switchCardShadow.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 if (prefs != null) {
                     prefs.edit().putBoolean(KEY_CARD_SHADOW, isChecked).apply();
-                }
-                if (getContext() != null) {
-                    Toast.makeText(requireContext(), isChecked ? "已开启卡片阴影" : "已关闭卡片阴影", Toast.LENGTH_SHORT).show();
                 }
             });
         }
@@ -109,11 +102,7 @@ public class SettingsCardsFragment extends Fragment {
                 public void onStartTrackingTouch(SeekBar seekBar) {}
 
                 @Override
-                public void onStopTrackingTouch(SeekBar seekBar) {
-                    if (getContext() != null) {
-                        Toast.makeText(requireContext(), "卡片圆角已更新", Toast.LENGTH_SHORT).show();
-                    }
-                }
+                public void onStopTrackingTouch(SeekBar seekBar) {}
             });
         }
 
@@ -130,11 +119,7 @@ public class SettingsCardsFragment extends Fragment {
                 public void onStartTrackingTouch(SeekBar seekBar) {}
 
                 @Override
-                public void onStopTrackingTouch(SeekBar seekBar) {
-                    if (getContext() != null) {
-                        Toast.makeText(requireContext(), "卡片透明度已更新", Toast.LENGTH_SHORT).show();
-                    }
-                }
+                public void onStopTrackingTouch(SeekBar seekBar) {}
             });
         }
     }
