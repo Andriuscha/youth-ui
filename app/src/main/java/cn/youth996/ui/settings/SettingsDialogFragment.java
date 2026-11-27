@@ -21,6 +21,7 @@ import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentTransaction;
 
 import cn.youth996.ui.R;
+import cn.youth996.ui.core.FloatingWindowManager;
 
 public class SettingsDialogFragment extends DialogFragment {
 
@@ -35,10 +36,22 @@ public class SettingsDialogFragment extends DialogFragment {
 
     private Fragment currentFragment;
 
+    /** 打开设置前悬浮地图是否在显示（用于关闭设置后自动恢复） */
+    private boolean floatMapWasShowing = false;
+
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setStyle(DialogFragment.STYLE_NO_TITLE, android.R.style.Theme_Dialog);
+    }
+
+    @Override
+    public void onDismiss(@NonNull android.content.DialogInterface dialog) {
+        super.onDismiss(dialog);
+        // 弹窗关闭 → 恢复悬浮地图（如果打开前在显示）
+        if (getContext() != null && floatMapWasShowing) {
+            FloatingWindowManager.resumeAmapFloatMap(getContext());
+        }
     }
 
     @Nullable
@@ -78,6 +91,13 @@ public class SettingsDialogFragment extends DialogFragment {
                 dpToPx(800),
                 dpToPx(350)
             );
+        }
+        // 弹窗显示 → 暂停悬浮地图（避免被遮挡）
+        if (getContext() != null) {
+            floatMapWasShowing = FloatingWindowManager.isAmapFloatShowing();
+            if (floatMapWasShowing) {
+                FloatingWindowManager.pauseAmapFloatMap(getContext());
+            }
         }
     }
 

@@ -1,7 +1,14 @@
 package cn.youth996.ui;
 
+import android.app.Activity;
 import android.app.Application;
+import android.os.Bundle;
+import android.util.Log;
 
+import androidx.annotation.NonNull;
+
+import cn.youth996.ui.core.FloatingWindowManager;
+import cn.youth996.ui.core.MainActivity;
 import cn.youth996.ui.manager.ThemeManager;
 
 /**
@@ -9,12 +16,50 @@ import cn.youth996.ui.manager.ThemeManager;
  *
  * 在此尽早应用用户保存的昼夜模式，确保任何 Activity 加载资源时
  * values / values-night 选择已经确定。
+ *
+ * 同时监听 Activity 生命周期：任何非 MainActivity 进入前台时
+ * 自动隐藏悬浮地图（避免被遮挡），回到 MainActivity 时自动恢复。
  */
 public class YouthApp extends Application {
+
+    private static final String TAG = "YouthApp";
+
+    /**
+     * 全局 Activity 生命周期监听：
+     * - 非 MainActivity → 暂停悬浮地图（被遮挡就隐藏）
+     * - 回到 MainActivity → 恢复悬浮地图
+     *
+     * 注意：SettingsDialogFragment 是 DialogFragment（不是 Activity），
+     * 它有自己独立的 onStart/onDismiss 处理，不在这里覆盖。
+     */
+    private final ActivityLifecycleCallbacks lifecycleCallbacks = new ActivityLifecycleCallbacks() {
+        @Override public void onActivityCreated(@NonNull Activity a, Bundle b) {}
+        @Override public void onActivityStarted(@NonNull Activity a) {}
+
+        @Override
+        public void onActivityResumed(@NonNull Activity activity) {
+            if (activity instanceof MainActivity) {
+                // 回到桌面 → 恢复悬浮地图（如果用户开着）
+                Log.d(TAG, "回到 MainActivity，尝试恢复悬浮地图");
+                FloatingWindowManager.resumeAmapFloatMap(activity);
+            } else {
+                // 其他 Activity 进入前台 → 隐藏悬浮地图（被遮挡就隐藏）
+                Log.d(TAG, "非 MainActivity (" + activity.getClass().getSimpleName()
+                        + ") 进入前台，暂停悬浮地图");
+                FloatingWindowManager.pauseAmapFloatMap(activity);
+            }
+        }
+
+        @Override public void onActivityPaused(@NonNull Activity a) {}
+        @Override public void onActivityStopped(@NonNull Activity a) {}
+        @Override public void onActivitySaveInstanceState(@NonNull Activity a, @NonNull Bundle b) {}
+        @Override public void onActivityDestroyed(@NonNull Activity a) {}
+    };
 
     @Override
     public void onCreate() {
         super.onCreate();
         ThemeManager.applyNightMode(this);
+        registerActivityLifecycleCallbacks(lifecycleCallbacks);
     }
 }
