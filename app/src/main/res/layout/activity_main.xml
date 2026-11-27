@@ -216,18 +216,12 @@
             android:paddingStart="@dimen/center_area_padding_h"
             android:paddingEnd="@dimen/center_area_padding_h">
 
-            <!-- 左侧：导航卡片（中间区域）做成全透明占位
-                 - 容器保持可见，仅保留位置与权重（layout_weight="1"）让布局节奏不变
-                 - 背景改 transparent，不再绘制圆角卡片
-                 - 所有子容器 / 子 View 一律 visibility="gone"，保留 id 以兼容 Java 端
-                 底部小卡片栏中的导航卡片依然显示（在 card_navigation.xml）。 -->
+            <!-- 左侧：导航卡片占位（音乐卡已移到 overlay，nav 占满剩余空间） -->
             <FrameLayout
                 android:id="@+id/nav_preview_container"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
                 android:background="@android:color/transparent"
-                android:layout_marginEnd="8dp"
                 android:clickable="false"
                 android:focusable="false">
 
@@ -270,178 +264,182 @@
                 </LinearLayout>
             </FrameLayout>
 
-            <!-- 右侧：音乐播放卡片 -->
-            <RelativeLayout
-                android:id="@+id/music_player_card"
-                android:layout_width="@dimen/music_card_width"
-                android:layout_height="match_parent"
-                android:background="@drawable/card_background_transparent_rounded"
-                android:padding="16dp"
-                android:layout_marginStart="8dp">
-
-                <!-- 封面模糊氛围背景（参考叁迪UI player_blur） -->
-                <ImageView
-                    android:id="@+id/img_music_blur_bg"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:scaleType="centerCrop"
-                    android:alpha="0.5" />
-
-                <!-- 过渡遮罩：上下融入卡片底色，中间透出封面模糊色 -->
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/music_card_blur_scrim" />
-
-                <!-- 左上角：软件图标 -->
-                <ImageView
-                    android:id="@+id/img_music_source_icon"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:src="@mipmap/ic_launcher"
-                    android:scaleType="fitCenter"
-                    android:layout_alignParentStart="true"
-                    android:layout_alignParentTop="true"
-                    android:layout_marginStart="6dp"
-                    android:layout_marginTop="6dp" />
-
-                <TextView
-                    android:id="@+id/text_music_source"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="网易云音乐"
-                    android:textSize="11sp"
-                    android:textColor="@color/dark_tech_accent"
-                    android:maxLines="1"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
-                    android:layout_toEndOf="@id/img_music_source_icon"
-                    android:layout_marginStart="6dp"
-                    android:layout_marginTop="10dp" />
-
-                <!-- 中间：黑胶唱片（底盘 + 圆形封面 + 唱针，参考叁迪UI） -->
-                <FrameLayout
-                    android:id="@+id/disc_container"
-                    android:layout_width="150dp"
-                    android:layout_height="150dp"
-                    android:layout_below="@id/img_music_source_icon"
-                    android:layout_marginTop="8dp"
-                    android:layout_centerHorizontal="true">
-
-                    <!-- 黑胶底盘 -->
-                    <ImageView
-                        android:id="@+id/img_music_disc"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:scaleType="fitCenter" />
-
-                    <!-- 圆形专辑封面（播放时旋转） -->
-                    <ImageView
-                        android:id="@+id/img_album_cover_center"
-                        android:layout_width="92dp"
-                        android:layout_height="92dp"
-                        android:layout_gravity="center"
-                        android:scaleType="centerCrop" />
-
-                    <!-- 唱针（以右上为轴，播放时落下） -->
-                    <ImageView
-                        android:id="@+id/img_disc_pointer"
-                        android:layout_width="34dp"
-                        android:layout_height="34dp"
-                        android:layout_gravity="top|end"
-                        android:rotation="-15"
-                        android:scaleType="fitCenter" />
-                </FrameLayout>
-
-                <!-- 歌曲名称（超长时跑马灯滚动） -->
-                <TextView
-                    android:id="@+id/text_song_title_center"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="等待播放"
-                    android:textSize="18sp"
-                    android:textColor="@color/dark_tech_text"
-                    android:fontFamily="sans-serif-medium"
-                    android:gravity="center"
-                    android:layout_below="@id/disc_container"
-                    android:layout_marginTop="6dp"
-                    android:singleLine="true"
-                    android:ellipsize="marquee"
-                    android:marqueeRepeatLimit="marquee_forever"
-                    android:focusable="true"
-                    android:focusableInTouchMode="true" />
-
-                <!-- 歌手名称 -->
-                <TextView
-                    android:id="@+id/text_song_artist_center"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="薛之谦"
-                    android:textSize="14sp"
-                    android:textColor="@color/dark_tech_text_secondary"
-                    android:gravity="center"
-                    android:layout_below="@id/text_song_title_center"
-                    android:layout_marginTop="4dp"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
-
-                <!-- 歌词区域：填充歌手名与控制按钮之间的剩余空间，行数由 Java 端按高度动态计算 -->
-                <LinearLayout
-                    android:id="@+id/layout_lyrics_center"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:orientation="vertical"
-                    android:gravity="center"
-                    android:layout_below="@id/text_song_artist_center"
-                    android:layout_above="@id/layout_music_controls"
-                    android:layout_marginTop="4dp" />
-
-                <!-- 控制按钮 -->
-                <LinearLayout
-                    android:id="@+id/layout_music_controls"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center"
-                    android:layout_alignParentBottom="true"
-                    android:layout_marginBottom="100dp"
-                    android:layout_centerHorizontal="true">
-
-                    <ImageView
-                        android:id="@+id/btn_previous_center"
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
-                        android:src="@drawable/ic_previous"
-                        android:scaleType="fitCenter"
-                        android:padding="6dp"
-                        android:background="?attr/selectableItemBackgroundBorderless" />
-
-                    <ImageView
-                        android:id="@+id/btn_play_pause_center"
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
-                        android:src="@drawable/ic_play"
-                        android:scaleType="fitCenter"
-                        android:padding="8dp"
-                        android:layout_marginStart="16dp"
-                        android:layout_marginEnd="16dp"
-                        android:background="?attr/selectableItemBackgroundBorderless" />
-
-                    <ImageView
-                        android:id="@+id/btn_next_center"
-                        android:layout_width="36dp"
-                        android:layout_height="36dp"
-                        android:src="@drawable/ic_next"
-                        android:scaleType="fitCenter"
-                        android:padding="6dp"
-                        android:background="?attr/selectableItemBackgroundBorderless" />
-                </LinearLayout>
-
-            </RelativeLayout>
-
         </LinearLayout>
 
     </LinearLayout>
+
+    <!-- 右侧：音乐播放卡片（已从 center_area LinearLayout 移到 desktop_container overlay，
+         FrameLayout 里可以完全自由设置位置/尺寸，不再被流式布局约束） -->
+    <RelativeLayout
+        android:id="@+id/music_player_card"
+        android:layout_width="@dimen/music_card_width"
+        android:layout_height="match_parent"
+        android:layout_gravity="end|center_vertical"
+        android:layout_marginEnd="16dp"
+        android:background="@drawable/card_background_transparent_rounded"
+        android:padding="16dp">
+
+        <!-- 封面模糊氛围背景（参考叁迪UI player_blur） -->
+        <ImageView
+            android:id="@+id/img_music_blur_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:alpha="0.5" />
+
+        <!-- 过渡遮罩：上下融入卡片底色，中间透出封面模糊色 -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/music_card_blur_scrim" />
+
+        <!-- 左上角：软件图标 -->
+        <ImageView
+            android:id="@+id/img_music_source_icon"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:src="@mipmap/ic_launcher"
+            android:scaleType="fitCenter"
+            android:layout_alignParentStart="true"
+            android:layout_alignParentTop="true"
+            android:layout_marginStart="6dp"
+            android:layout_marginTop="6dp" />
+
+        <TextView
+            android:id="@+id/text_music_source"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="网易云音乐"
+            android:textSize="11sp"
+            android:textColor="@color/dark_tech_accent"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:layout_toEndOf="@id/img_music_source_icon"
+            android:layout_marginStart="6dp"
+            android:layout_marginTop="10dp" />
+
+        <!-- 中间：黑胶唱片（底盘 + 圆形封面 + 唱针，参考叁迪UI） -->
+        <FrameLayout
+            android:id="@+id/disc_container"
+            android:layout_width="150dp"
+            android:layout_height="150dp"
+            android:layout_below="@id/img_music_source_icon"
+            android:layout_marginTop="8dp"
+            android:layout_centerHorizontal="true">
+
+            <!-- 黑胶底盘 -->
+            <ImageView
+                android:id="@+id/img_music_disc"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitCenter" />
+
+            <!-- 圆形专辑封面（播放时旋转） -->
+            <ImageView
+                android:id="@+id/img_album_cover_center"
+                android:layout_width="92dp"
+                android:layout_height="92dp"
+                android:layout_gravity="center"
+                android:scaleType="centerCrop" />
+
+            <!-- 唱针（以右上为轴，播放时落下） -->
+            <ImageView
+                android:id="@+id/img_disc_pointer"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_gravity="top|end"
+                android:rotation="-15"
+                android:scaleType="fitCenter" />
+        </FrameLayout>
+
+        <!-- 歌曲名称（超长时跑马灯滚动） -->
+        <TextView
+            android:id="@+id/text_song_title_center"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="等待播放"
+            android:textSize="18sp"
+            android:textColor="@color/dark_tech_text"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:layout_below="@id/disc_container"
+            android:layout_marginTop="6dp"
+            android:singleLine="true"
+            android:ellipsize="marquee"
+            android:marqueeRepeatLimit="marquee_forever"
+            android:focusable="true"
+            android:focusableInTouchMode="true" />
+
+        <!-- 歌手名称 -->
+        <TextView
+            android:id="@+id/text_song_artist_center"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="薛之谦"
+            android:textSize="14sp"
+            android:textColor="@color/dark_tech_text_secondary"
+            android:gravity="center"
+            android:layout_below="@id/text_song_title_center"
+            android:layout_marginTop="4dp"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <!-- 歌词区域：固定 3 行（上一行 + 当前行 + 下一行），不再依赖容器高度动态计算
+             因为音乐卡现在是 overlay + translation 定位，高度测量不稳定。
+             参考叁迪UI：当前行 accent 色 + 上下行淡色小号 + 固定 60dp 高度 -->
+        <LinearLayout
+            android:id="@+id/layout_lyrics_center"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:layout_below="@id/text_song_artist_center"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="8dp" />
+
+        <!-- 控制按钮：紧贴歌词下方（跟随上方内容流式排列，不再依赖卡片绝对高度） -->
+        <LinearLayout
+            android:id="@+id/layout_music_controls"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:layout_below="@id/layout_lyrics_center"
+            android:layout_marginTop="12dp"
+            android:layout_centerHorizontal="true">
+
+            <ImageView
+                android:id="@+id/btn_previous_center"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:src="@drawable/ic_previous"
+                android:scaleType="fitCenter"
+                android:padding="6dp"
+                android:background="?attr/selectableItemBackgroundBorderless" />
+
+            <ImageView
+                android:id="@+id/btn_play_pause_center"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:src="@drawable/ic_play"
+                android:scaleType="fitCenter"
+                android:padding="8dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:background="?attr/selectableItemBackgroundBorderless" />
+
+            <ImageView
+                android:id="@+id/btn_next_center"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:src="@drawable/ic_next"
+                android:scaleType="fitCenter"
+                android:padding="6dp"
+                android:background="?attr/selectableItemBackgroundBorderless" />
+        </LinearLayout>
+
+    </RelativeLayout>
 
     <!-- 卡片容器区域 - 显示在底部任务栏上方 -->
     <HorizontalScrollView

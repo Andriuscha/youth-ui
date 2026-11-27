@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+悬浮地图窗口自定义对话框（参考叁迪UI 设置页的悬浮地图窗口自定义面板）。
+  ┌─────────────────────────────────────┐
+  │  悬浮地图窗口自定义             [X]  │
+  ├─────────────────────────────────────┤
+  │  ┌─── 悬浮地图模拟窗口 ──────┐      │
+  │  │                           │      │
+  │  │                           │      │
+  │  └───────────────────────────┘      │
+  │  顶部距离      [ - ]  50  [ + ]     │
+  │  左侧距离      [ - ]  55  [ + ]     │
+  │  窗口宽度      [ - ]  847 [ + ]     │
+  │  窗口高度      [ - ]  450 [ + ]     │
+  │  窗口圆角      [ - ]  20  [ + ]     │
+  │  [恢复默认]                  [确定] │
+  └─────────────────────────────────────┘
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@color/settings_bg">
+
+    <!-- 预览区 -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="200dp"
+        android:layout_marginBottom="20dp">
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/dark_tech_bg_light" />
+
+        <!-- 模拟悬浮地图窗口：position/size/corner 由 Java 动态更新 -->
+        <FrameLayout
+            android:id="@+id/frame_pip_preview"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/card_background_rounded">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:text="悬浮地图模拟窗口"
+                android:textSize="13sp"
+                android:textColor="@color/dark_tech_accent"
+                android:paddingHorizontal="20dp"
+                android:paddingVertical="10dp" />
+        </FrameLayout>
+    </FrameLayout>
+
+    <!-- 步进器区 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="20dp">
+
+        <!-- 顶部距离 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingVertical="8dp">
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="顶部距离"
+                android:textColor="@color/dark_tech_text"
+                android:textSize="14sp" />
+            <include
+                android:id="@+id/stepper_top"
+                layout="@layout/layout_map_custom_stepper" />
+        </LinearLayout>
+
+        <!-- 左侧距离 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingVertical="8dp">
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="左侧距离"
+                android:textColor="@color/dark_tech_text"
+                android:textSize="14sp" />
+            <include
+                android:id="@+id/stepper_left"
+                layout="@layout/layout_map_custom_stepper" />
+        </LinearLayout>
+
+        <!-- 窗口宽度 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingVertical="8dp">
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="窗口宽度"
+                android:textColor="@color/dark_tech_text"
+                android:textSize="14sp" />
+            <include
+                android:id="@+id/stepper_width"
+                layout="@layout/layout_map_custom_stepper" />
+        </LinearLayout>
+
+        <!-- 窗口高度 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingVertical="8dp">
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="窗口高度"
+                android:textColor="@color/dark_tech_text"
+                android:textSize="14sp" />
+            <include
+                android:id="@+id/stepper_height"
+                layout="@layout/layout_map_custom_stepper" />
+        </LinearLayout>
+
+        <!-- 窗口圆角 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingVertical="8dp">
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="窗口圆角"
+                android:textColor="@color/dark_tech_text"
+                android:textSize="14sp" />
+            <include
+                android:id="@+id/stepper_corner"
+                layout="@layout/layout_map_custom_stepper" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 底部按钮 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="end"
+        android:orientation="horizontal"
+        android:paddingTop="16dp"
+        android:paddingBottom="8dp"
+        android:paddingHorizontal="20dp">
+
+        <Button
+            android:id="@+id/btn_reset"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:background="@drawable/button_background_dark"
+            android:paddingHorizontal="16dp"
+            android:text="恢复默认"
+            android:textColor="@color/dark_tech_text"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btn_ok"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginStart="12dp"
+            android:background="@drawable/button_primary_gradient"
+            android:paddingHorizontal="24dp"
+            android:text="确定"
+            android:textColor="#FFFFFFFF"
+            android:textSize="13sp" />
+    </LinearLayout>
+</LinearLayout>

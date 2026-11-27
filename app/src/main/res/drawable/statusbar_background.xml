@@ -4,6 +4,7 @@
     <gradient
         android:type="linear"
         android:angle="90"
-        android:startColor="#E31576D2"
-        android:endColor="#E31856C0" />
+        android:startColor="@color/statusbar_gradient_start_night"
+        android:centerColor="@color/statusbar_gradient_center_night"
+        android:endColor="@color/statusbar_gradient_end_night" />
 </shape>

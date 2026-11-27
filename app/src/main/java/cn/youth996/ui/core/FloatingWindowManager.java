@@ -57,6 +57,31 @@ public class FloatingWindowManager {
     /** 画中画模式 key（true=画中画小窗，false=悬浮大面板） */
     private static final String KEY_MAP_PIP_MODE = "map_pip_mode";
 
+    /** 悬浮地图窗口自定义：顶部距离 dp */
+    private static final String KEY_MAP_CUSTOM_TOP = "map_custom_top";
+    /** 悬浮地图窗口自定义：左侧距离 dp */
+    private static final String KEY_MAP_CUSTOM_LEFT = "map_custom_left";
+    /** 悬浮地图窗口自定义：窗口宽度 dp */
+    private static final String KEY_MAP_CUSTOM_WIDTH = "map_custom_width";
+    /** 悬浮地图窗口自定义：窗口高度 dp */
+    private static final String KEY_MAP_CUSTOM_HEIGHT = "map_custom_height";
+    /** 悬浮地图窗口自定义：窗口圆角 dp */
+    private static final String KEY_MAP_CUSTOM_CORNER = "map_custom_corner";
+    /** 悬浮地图窗口自定义：是否启用 */
+    private static final String KEY_MAP_CUSTOM_ENABLED = "map_custom_enabled";
+
+    // ==================== 音乐卡片（原生布局 View）窗口自定义 ====================
+    // 说明：音乐卡是 activity_main.xml 里的原生 View（@id/music_player_card），
+    // 不是系统悬浮窗，但用户可能想在悬浮地图打开时也自定义它的位置/尺寸。
+    // 这里复用和地图悬浮窗完全一样的 MapCustomize 数据类与存储 key 后缀。
+
+    private static final String KEY_MUSIC_CUSTOM_TOP = "music_custom_top";
+    private static final String KEY_MUSIC_CUSTOM_LEFT = "music_custom_left";
+    private static final String KEY_MUSIC_CUSTOM_WIDTH = "music_custom_width";
+    private static final String KEY_MUSIC_CUSTOM_HEIGHT = "music_custom_height";
+    private static final String KEY_MUSIC_CUSTOM_CORNER = "music_custom_corner";
+    private static final String KEY_MUSIC_CUSTOM_ENABLED = "music_custom_enabled";
+
     /** 显示悬浮窗广播 Action */
     private static final String ACTION_SHOW_MAP = "com.autonavi.plus.showmap";
     
@@ -109,6 +134,170 @@ public class FloatingWindowManager {
                 .edit()
                 .putBoolean(KEY_MAP_PIP_MODE, isPipMode)
                 .apply();
+    }
+
+    // ==================== 悬浮地图窗口自定义 ====================
+
+    /** 悬浮地图窗口自定义值快照 */
+    public static final class MapCustomize {
+        public boolean enabled;
+        public int topDp;
+        public int leftDp;
+        public int widthDp;
+        public int heightDp;
+        public int cornerDp;
+
+        public MapCustomize(boolean enabled, int topDp, int leftDp,
+                            int widthDp, int heightDp, int cornerDp) {
+            this.enabled = enabled;
+            this.topDp = topDp;
+            this.leftDp = leftDp;
+            this.widthDp = widthDp;
+            this.heightDp = heightDp;
+            this.cornerDp = cornerDp;
+        }
+    }
+
+    /**
+     * 计算默认值（不读 prefs，按当前屏幕尺寸 + 原有 showAmapFloatMap 默认逻辑），
+     * 用于设置页"重置"和预览初始值。
+     */
+    public static MapCustomize getDefaultCustomize(Context context) {
+        float density = context.getResources().getDisplayMetrics().density;
+        int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+        int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
+        int systemStatusBarPx = getSystemStatusBarHeightPx(context);
+
+        int topPx = systemStatusBarPx + (int) (16 * density);
+        int leftPx = (int) (20 * density);
+        int musicCardWidthPx = (int) (300 * density);
+        int gapPx = (int) (8 * density);
+        int rightPaddingPx = (int) (16 * density);
+        int widthPx = screenWidth - leftPx - musicCardWidthPx - gapPx - rightPaddingPx;
+        int heightPx = (int) (screenHeight * 0.68f);
+
+        return new MapCustomize(
+                true,
+                Math.round(topPx / density),
+                Math.round(leftPx / density),
+                Math.round(widthPx / density),
+                Math.round(heightPx / density),
+                16
+        );
+    }
+
+    /** 读取悬浮地图窗口自定义值（未启用时返回默认值快照但 enabled=false） */
+    public static MapCustomize getMapCustomize(Context context) {
+        android.content.SharedPreferences prefs =
+                context.getSharedPreferences(MAP_PREFS_NAME, Context.MODE_PRIVATE);
+        boolean enabled = prefs.getBoolean(KEY_MAP_CUSTOM_ENABLED, false);
+        MapCustomize defaults = getDefaultCustomize(context);
+        if (!enabled) {
+            return defaults;
+        }
+        return new MapCustomize(
+                true,
+                prefs.getInt(KEY_MAP_CUSTOM_TOP, defaults.topDp),
+                prefs.getInt(KEY_MAP_CUSTOM_LEFT, defaults.leftDp),
+                prefs.getInt(KEY_MAP_CUSTOM_WIDTH, defaults.widthDp),
+                prefs.getInt(KEY_MAP_CUSTOM_HEIGHT, defaults.heightDp),
+                prefs.getInt(KEY_MAP_CUSTOM_CORNER, defaults.cornerDp)
+        );
+    }
+
+    /** 保存悬浮地图窗口自定义值并启用 */
+    public static void setMapCustomize(Context context, MapCustomize value) {
+        context.getSharedPreferences(MAP_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_MAP_CUSTOM_ENABLED, value.enabled)
+                .putInt(KEY_MAP_CUSTOM_TOP, value.topDp)
+                .putInt(KEY_MAP_CUSTOM_LEFT, value.leftDp)
+                .putInt(KEY_MAP_CUSTOM_WIDTH, value.widthDp)
+                .putInt(KEY_MAP_CUSTOM_HEIGHT, value.heightDp)
+                .putInt(KEY_MAP_CUSTOM_CORNER, value.cornerDp)
+                .apply();
+    }
+
+    /** 是否启用了悬浮地图窗口自定义（有任何一个值与默认不同也算） */
+    public static boolean isMapCustomizeEnabled(Context context) {
+        return context.getSharedPreferences(MAP_PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_MAP_CUSTOM_ENABLED, false);
+    }
+
+    // ==================== 音乐卡片（原生 View）窗口自定义 ====================
+
+    /**
+     * 音乐卡片默认位置/尺寸（dp）。
+     *
+     * 原生 activity_main.xml 里 music_player_card 是：
+     *   - width = 300dp (@dimen/music_card_width)
+     *   - height = match_parent（紧贴上下）
+     *   - 紧贴导航卡右边（悬浮地图默认 left=20, width=屏宽-20-300-8-16 → 音乐卡 left = 20 + width + 8 = 屏宽 - 324dp）
+     *   - marginTop = 8dp (导航卡的 marginTop)
+     */
+    public static MapCustomize getDefaultMusicCustomize(Context context) {
+        float density = context.getResources().getDisplayMetrics().density;
+        int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+        int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
+        int musicCardWidthPx = (int) (300 * density);
+        int gapPx = (int) (8 * density);
+
+        // 默认 left 悬浮地图：left=20, width=screenWidth - 20 - musicCardWidth - gap - 16
+        // → 音乐卡 left = 20 + (screenWidth - 20 - 300dp - 8dp - 16dp) + 8dp = screenWidth - 316dp
+        // 直接算：
+        int rightPaddingPx = (int) (16 * density);
+        int leftPx = screenWidth - rightPaddingPx - musicCardWidthPx;
+
+        int marginTopPx = (int) (8 * density);
+        int heightPx = screenHeight - marginTopPx;
+        int topPx = marginTopPx;
+
+        return new MapCustomize(
+                true,
+                Math.round(topPx / density),
+                Math.round(leftPx / density),
+                Math.round(musicCardWidthPx / density),
+                Math.round(heightPx / density),
+                16   // 原生 card_background_transparent_rounded 默认圆角 16dp
+        );
+    }
+
+    /** 读取音乐卡片自定义值（未启用时返回默认值快照，enabled=false） */
+    public static MapCustomize getMusicCustomize(Context context) {
+        android.content.SharedPreferences prefs =
+                context.getSharedPreferences(MAP_PREFS_NAME, Context.MODE_PRIVATE);
+        boolean enabled = prefs.getBoolean(KEY_MUSIC_CUSTOM_ENABLED, false);
+        MapCustomize defaults = getDefaultMusicCustomize(context);
+        if (!enabled) {
+            return defaults;
+        }
+        return new MapCustomize(
+                true,
+                prefs.getInt(KEY_MUSIC_CUSTOM_TOP, defaults.topDp),
+                prefs.getInt(KEY_MUSIC_CUSTOM_LEFT, defaults.leftDp),
+                prefs.getInt(KEY_MUSIC_CUSTOM_WIDTH, defaults.widthDp),
+                prefs.getInt(KEY_MUSIC_CUSTOM_HEIGHT, defaults.heightDp),
+                prefs.getInt(KEY_MUSIC_CUSTOM_CORNER, defaults.cornerDp)
+        );
+    }
+
+    /** 保存音乐卡片自定义值并启用 */
+    public static void setMusicCustomize(Context context, MapCustomize value) {
+        context.getSharedPreferences(MAP_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_MUSIC_CUSTOM_ENABLED, value.enabled)
+                .putInt(KEY_MUSIC_CUSTOM_TOP, value.topDp)
+                .putInt(KEY_MUSIC_CUSTOM_LEFT, value.leftDp)
+                .putInt(KEY_MUSIC_CUSTOM_WIDTH, value.widthDp)
+                .putInt(KEY_MUSIC_CUSTOM_HEIGHT, value.heightDp)
+                .putInt(KEY_MUSIC_CUSTOM_CORNER, value.cornerDp)
+                .apply();
+    }
+
+    /** 是否启用了音乐卡片自定义 */
+    public static boolean isMusicCustomizeEnabled(Context context) {
+        return context.getSharedPreferences(MAP_PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_MUSIC_CUSTOM_ENABLED, false);
     }
 
     /** 高德悬浮窗当前是否正在显示（由本应用控制） */
@@ -208,8 +397,29 @@ public class FloatingWindowManager {
             showAmapPipMap(context);
             return;
         }
-        // 获取屏幕尺寸
+
         float density = context.getResources().getDisplayMetrics().density;
+
+        // 悬浮大面板模式：优先使用用户自定义窗口参数（若已启用）
+        if (isMapCustomizeEnabled(context)) {
+            MapCustomize c = getMapCustomize(context);
+            int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+            int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
+
+            // 最小安全限制：宽度不能小于 200dp、高度不能小于 150dp、不能超出屏幕
+            int minMargin = (int) (8 * density);
+            int x = Math.max(minMargin, (int) (c.leftDp * density));
+            int y = Math.max(getSystemStatusBarHeightPx(context) + minMargin, (int) (c.topDp * density));
+            int width = Math.min(screenWidth - x - minMargin, Math.max((int) (200 * density), (int) (c.widthDp * density)));
+            int height = Math.min(screenHeight - y - minMargin, Math.max((int) (150 * density), (int) (c.heightDp * density)));
+
+            Log.i(TAG, "【悬浮窗口自定义】使用自定义参数: top=" + c.topDp + "dp, left=" + c.leftDp
+                    + "dp, " + c.widthDp + "x" + c.heightDp + "dp, corner=" + c.cornerDp + "dp");
+            showAmapFloatMap(context, x, y, width, height);
+            return;
+        }
+
+        // 默认（未自定义）：按原有逻辑计算位置
         int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
         int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
 

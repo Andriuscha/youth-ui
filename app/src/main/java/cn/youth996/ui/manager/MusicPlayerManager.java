@@ -48,7 +48,6 @@ public class MusicPlayerManager {
     private ViewGroup lyricsContainer;
     private List<String> lyricTexts = new ArrayList<>();
     private int lastRenderedIndex = -1;
-    private int lastRenderedMaxLines = -1;
     private List<String> lastRenderedLyrics = null;
     private ImageView btnPlayPause;
     private Bitmap btnPlayBitmap;
@@ -357,72 +356,54 @@ public class MusicPlayerManager {
 
         updateIslandLyric(lyricTexts.get(currentLyricIndex));
 
-        int maxLines = computeMaxLyricLines();
-        // 歌词索引和行数都未变化时跳过重绘，避免播放进度轮询导致的频繁重建
-        if (maxLines == lastRenderedMaxLines && currentLyricIndex == lastRenderedIndex
+        // 固定 3 行（上 + 当前 + 下），不依赖容器高度测量
+        if (currentLyricIndex == lastRenderedIndex
                 && lyricTexts == lastRenderedLyrics) {
             return;
         }
-        lastRenderedMaxLines = maxLines;
         lastRenderedIndex = currentLyricIndex;
         lastRenderedLyrics = lyricTexts;
 
-        renderLyricLines(maxLines);
+        renderLyricLines();
     }
 
     /**
-     * 根据歌词容器剩余高度计算可显示的行数（保证奇数，当前行居中）
+     * 固定 3 行歌词渲染：上一行（淡） + 当前行（高亮） + 下一行（淡）
+     * 参考叁迪UI 音乐卡歌词显示风格
      */
-    private int computeMaxLyricLines() {
-        if (lyricsContainer == null) return 5;
-
-        int availableHeight = lyricsContainer.getHeight()
-                - lyricsContainer.getPaddingTop() - lyricsContainer.getPaddingBottom();
-        if (availableHeight <= 0) return 5;
-
-        float scaledDensity = activity.getResources().getDisplayMetrics().scaledDensity;
-        TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        paint.setTextSize(11 * scaledDensity);
-        Paint.FontMetrics fm = paint.getFontMetrics();
-        int lineHeight = (int) Math.ceil(fm.descent - fm.ascent + fm.leading)
-                + Math.round(8 * scaledDensity);
-        if (lineHeight <= 0) return 5;
-
-        int maxLines = availableHeight / lineHeight;
-        if (maxLines < 3) maxLines = 3;
-        if (maxLines % 2 == 0) maxLines--;
-        return maxLines;
-    }
-
-    /**
-     * 以当前歌词为中心，按 maxLines 动态创建歌词 TextView
-     */
-    private void renderLyricLines(int maxLines) {
+    private void renderLyricLines() {
         lyricsContainer.removeAllViews();
 
         int accentColor = ContextCompat.getColor(activity, R.color.dark_tech_accent);
         int secondaryColor = ContextCompat.getColor(activity, R.color.dark_tech_text_secondary);
         Typeface mediumTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
-        int half = maxLines / 2;
-        for (int i = currentLyricIndex - half; i <= currentLyricIndex + half; i++) {
+        // 3 个索引：上一行（i-1）、当前行（i）、下一行（i+1）
+        int[] indices = new int[] { currentLyricIndex - 1, currentLyricIndex, currentLyricIndex + 1 };
+        for (int idx : indices) {
             TextView tv = new TextView(activity);
-            tv.setText(i >= 0 && i < lyricTexts.size() ? lyricTexts.get(i) : "");
+            if (idx >= 0 && idx < lyricTexts.size()) {
+                tv.setText(lyricTexts.get(idx));
+            } else {
+                tv.setText(" "); // 占位，保持高度
+            }
             tv.setGravity(Gravity.CENTER);
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
 
-            int distance = Math.abs(i - currentLyricIndex);
-            if (distance == 0) {
+            if (idx == currentLyricIndex) {
+                // 当前行：14sp + accent 色 + 粗体
                 tv.setTextSize(14);
                 tv.setTextColor(accentColor);
                 tv.setTypeface(mediumTypeface);
-                int padding = dpToPx(4);
+                tv.setAlpha(1.0f);
+                int padding = dpToPx(3);
                 tv.setPadding(0, padding, 0, padding);
             } else {
+                // 上下行：11sp + 淡色
                 tv.setTextSize(11);
                 tv.setTextColor(secondaryColor);
-                tv.setAlpha(Math.max(0.15f, 0.75f - 0.15f * distance));
+                tv.setAlpha(0.55f);
             }
             lyricsContainer.addView(tv);
         }

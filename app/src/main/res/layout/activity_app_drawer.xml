@@ -3,7 +3,7 @@
     android:id="@+id/drawer_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#66000000">
+    android:background="@color/app_drawer_dim_night">
 
     <!-- 弹窗主体：与设置弹窗一致的深色圆角面板 -->
     <LinearLayout
@@ -41,7 +41,7 @@
                 android:background="@drawable/search_box_dark"
                 android:hint="搜索应用"
                 android:textColor="@color/dark_tech_text"
-                android:textColorHint="#99FFFFFF"
+                android:textColorHint="@color/app_drawer_hint_night"
                 android:textSize="13sp"
                 android:paddingStart="16dp"
                 android:paddingEnd="16dp"

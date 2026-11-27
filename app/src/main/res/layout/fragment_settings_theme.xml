@@ -31,6 +31,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="140dp"
                 android:scaleType="centerCrop"
+                android:clipToOutline="true"
                 android:background="@drawable/wallpaper_preview_background_dark"
                 android:padding="8dp" />
 
@@ -89,28 +90,43 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="浅色模式"
+                        android:text="浅色"
                         android:textSize="13sp"
                         android:textColor="@color/settings_tab_text"
                         android:button="@null"
                         android:background="@drawable/radio_button_selector_dark"
                         android:gravity="center"
                         android:padding="10dp"
-                        android:layout_marginEnd="8dp" />
+                        android:layout_marginEnd="4dp" />
+
+                    <RadioButton
+                        android:id="@+id/radio_auto"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="跟随系统"
+                        android:textSize="13sp"
+                        android:textColor="@color/settings_tab_text"
+                        android:button="@null"
+                        android:background="@drawable/radio_button_selector_dark"
+                        android:gravity="center"
+                        android:padding="10dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_marginEnd="4dp" />
 
                     <RadioButton
                         android:id="@+id/radio_dark"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="深色模式"
+                        android:text="深色"
                         android:textSize="13sp"
                         android:textColor="@color/settings_tab_text"
                         android:button="@null"
                         android:background="@drawable/radio_button_selector_dark"
                         android:gravity="center"
                         android:padding="10dp"
-                        android:layout_marginStart="8dp" />
+                        android:layout_marginStart="4dp" />
                 </RadioGroup>
             </LinearLayout>
 
@@ -140,7 +156,7 @@
                     android:layout_width="0dp"
                     android:layout_height="40dp"
                     android:layout_weight="1"
-                    android:text="系统壁纸"
+                    android:text="默认壁纸"
                     android:textSize="13sp"
                     android:textColor="@color/dark_tech_text"
                     android:background="@drawable/button_background_dark"

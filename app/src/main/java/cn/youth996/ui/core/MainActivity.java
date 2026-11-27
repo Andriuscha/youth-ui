@@ -2,14 +2,18 @@ package cn.youth996.ui.core;
 
 import android.animation.ObjectAnimator;
 import android.app.ActivityManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.provider.Settings;
@@ -31,8 +35,11 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.drawable.RoundedBitmapDrawable;
 import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory;
+
+import com.bumptech.glide.Glide;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -50,6 +57,7 @@ import cn.youth996.ui.carcontrol.AcCoreBridge;
 import cn.youth996.ui.manager.CardManager;
 import cn.youth996.ui.manager.MusicPlayerManager;
 import cn.youth996.ui.manager.NotificationMonitor;
+import cn.youth996.ui.manager.ThemeManager;
 import cn.youth996.ui.service.MediaNotificationListenerService;
 import cn.youth996.ui.settings.SettingsDialogFragment;
 import cn.youth996.ui.view.BatteryView;
@@ -161,21 +169,11 @@ public class MainActivity extends AppCompatActivity {
     private boolean isDrivingRecorderOn = true;
     
     // 壁纸相关
-    private String[] wallpaperPaths = {
-        "webui/wallpaper/1.jpg",
-        "webui/wallpaper/2.jpg",
-        "webui/wallpaper/3.jpg",
-        "webui/wallpaper/4.jpg",
-        "webui/wallpaper/5.jpg",
-        "webui/wallpaper/6.jpg",
-        "webui/wallpaper/7.jpg",
-        "webui/wallpaper/8.jpg",
-        "webui/wallpaper/9.jpg",
-        "webui/wallpaper/10.jpg"
-    };
     private int currentWallpaperIndex = 0;
     private ImageView wallpaperImageView;
     private GestureDetector gestureDetector;
+    private ThemeManager themeManager;
+    private BroadcastReceiver wallpaperReceiver;
 
     // ==================== 数据和处理器 ====================
     private Handler handler;
@@ -195,7 +193,10 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
 
         instance = this;
-        
+
+        // 保证 resources 已按 values / values-night 选择好再加载布局
+        ThemeManager.applyNightMode(this);
+
         // 隐藏系统导航栏和状态栏
         hideSystemUI();
         
@@ -254,7 +255,10 @@ public class MainActivity extends AppCompatActivity {
                 if (right - left > 0 && bottom - top > 0) {
                     v.removeOnLayoutChangeListener(this);
                     // 布局回调内视图在窗口中的坐标尚未最终确定，等下一帧再取卡片位置
-                    v.post(MainActivity.this::applyCardPipWindows);
+                    v.post(() -> {
+                        applyCardPipWindows();
+                        applyMusicCardCustomize();
+                    });
                 }
             }
         });
@@ -338,6 +342,95 @@ public class MainActivity extends AppCompatActivity {
         }
 
         refreshFloatingMapButtonIcon();
+
+        // 音乐卡片位置/尺寸自定义（在非音乐画中画模式下生效）
+        applyMusicCardCustomize();
+    }
+
+    /**
+     * 应用用户自定义的音乐卡片位置/尺寸/圆角。
+     *
+     * 生效条件：音乐卡当前 VISIBLE（即非音乐画中画模式）。
+     * 如果用户没启用自定义（isMusicCustomizeEnabled=false）或值等于默认值，不做任何 LayoutParams 修改
+     * （避免每次 setVisibility 都改 margin 造成布局抖动）。
+     *
+     * 调用时机：首次布局完成 / 音乐卡显隐切换 / 设置返回。
+     */
+    public void applyMusicCardCustomize() {
+        View musicCard = findViewById(R.id.music_player_card);
+        if (musicCard == null) {
+            Log.w(TAG, "[MusicCustomize] music_player_card is null");
+            return;
+        }
+        if (musicCard.getVisibility() != View.VISIBLE) {
+            Log.d(TAG, "[MusicCustomize] card not VISIBLE, skip (vis=" + musicCard.getVisibility() + ")");
+            return;
+        }
+        boolean enabled = cn.youth996.ui.core.FloatingWindowManager.isMusicCustomizeEnabled(this);
+        Log.d(TAG, "[MusicCustomize] enabled=" + enabled);
+        if (!enabled) {
+            // 未启用自定义：恢复 XML 初始 gravity（end|center_vertical）+ marginEnd=16dp
+            ViewGroup.LayoutParams lp = musicCard.getLayoutParams();
+            if (lp instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams mlp = (FrameLayout.LayoutParams) lp;
+                mlp.width = (int) (300 * getResources().getDisplayMetrics().density);
+                mlp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                mlp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+                musicCard.setLayoutParams(mlp);
+                musicCard.setTranslationX(0);
+                musicCard.setTranslationY(0);
+            }
+            return;
+        }
+
+        cn.youth996.ui.core.FloatingWindowManager.MapCustomize c =
+                cn.youth996.ui.core.FloatingWindowManager.getMusicCustomize(this);
+        float density = getResources().getDisplayMetrics().density;
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+
+        ViewGroup.LayoutParams lp = musicCard.getLayoutParams();
+        Log.d(TAG, "[MusicCustomize] lp type=" + (lp == null ? "null" : lp.getClass().getSimpleName())
+                + " parent=" + musicCard.getParent().getClass().getSimpleName());
+        if (!(lp instanceof FrameLayout.LayoutParams)) return;
+        FrameLayout.LayoutParams mlp = (FrameLayout.LayoutParams) lp;
+
+        int minMargin = (int) (8 * density);
+        int widthPx = Math.max((int)(100 * density), Math.min(screenW - minMargin * 2, (int)(c.widthDp * density)));
+        int heightPx = Math.max((int)(80 * density), Math.min(screenH - minMargin * 2, (int)(c.heightDp * density)));
+        int leftPx = Math.max(minMargin, Math.min(screenW - widthPx - minMargin, (int)(c.leftDp * density)));
+        int topPx = Math.max(minMargin, Math.min(screenH - heightPx - minMargin, (int)(c.topDp * density)));
+
+        // 方案：FrameLayout 里用 gravity=TOP|START 锁死左上角锚点，
+        // 然后 setMargins(leftPx, topPx, 0, 0) —— 这在 FrameLayout 里能正确工作
+        // （gravity=START 不参与左对齐计算时 marginLeft 就生效）。
+        // 但实测发现：FrameLayout.LayoutParams 的 gravity 会"吃掉"方向对应的 margin，
+        // 导致 setMargins(left, top, ...) 里的 left 被 gravity=START 忽略。
+        //
+        // 解决方案：用 setX()/setY()（translationX/Y）绝对定位，完全绕过 FrameLayout 的 gravity-margin 机制。
+        // 这等价于 CSS position:absolute + top/left，叁迪UI 的实现思路。
+        mlp.width = widthPx;
+        mlp.height = heightPx;
+        mlp.gravity = Gravity.TOP | Gravity.START;   // 锚点固定在左上角，translation 从这里算起
+        mlp.setMargins(0, 0, 0, 0);                 // 清掉所有 margin，让 translation 绝对控制
+        musicCard.setLayoutParams(mlp);
+        musicCard.setTranslationX(leftPx);           // 绝对 X 坐标
+        musicCard.setTranslationY(topPx);           // 绝对 Y 坐标
+        musicCard.requestLayout();                   // 强制重新布局
+
+        Log.i(TAG, "[MusicCustomize] applied: left=" + leftPx + "px(" + c.leftDp + "dp) top=" + topPx
+                + "px width=" + widthPx + "px(" + c.widthDp + "dp) height=" + heightPx + "px("
+                + c.heightDp + "dp) corner=" + c.cornerDp + "dp translationX=" + musicCard.getTranslationX()
+                + " translationY=" + musicCard.getTranslationY());
+
+        // 动态圆角
+        int cornerPx = Math.max(0, Math.round(c.cornerDp * density));
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.RECTANGLE);
+        gd.setCornerRadius(cornerPx);
+        gd.setColor(Color.TRANSPARENT);
+        musicCard.setBackground(gd);
+        musicCard.setClipToOutline(true);
     }
 
     /**
@@ -781,8 +874,8 @@ public class MainActivity extends AppCompatActivity {
         }
 
         // 播放控制按钮使用叁迪UI风格图标
-        loadImageFromAssets("webui/img/widget/music_btn_prev.png", btnPreviousCenter);
-        loadImageFromAssets("webui/img/widget/music_btn_prev.png", btnNextCenter);
+        loadUiIcon("webui/img/widget/music_btn_prev.png", btnPreviousCenter);
+        loadUiIcon("webui/img/widget/music_btn_prev.png", btnNextCenter);
         if (btnNextCenter != null) {
             btnNextCenter.setScaleX(-1f); // 下一首 = 上一首图标水平翻转
         }
@@ -1279,30 +1372,91 @@ public class MainActivity extends AppCompatActivity {
         
         // 将壁纸添加到容器底部
         desktopContainer.addView(wallpaperImageView, 0);
+
+        // 在壁纸上加一层半透明遮罩，保证上方所有 UI 元素（导航、图标、文字）
+        // 在浅色 / 深色壁纸上都有足够对比度
+        View scrim = new View(this);
+        FrameLayout.LayoutParams scrimParams = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        );
+        scrim.setLayoutParams(scrimParams);
+        scrim.setBackgroundResource(R.drawable.wallpaper_scrim_layer);
+        desktopContainer.addView(scrim, 1);
+
+        // 读取已保存的壁纸并应用
+        if (themeManager == null) {
+            themeManager = new ThemeManager(this);
+        }
+        applyWallpaper();
         
-        // 设置初始壁纸
-        setWallpaper(currentWallpaperIndex);
+        // 监听设置页的壁纸变更
+        registerWallpaperReceiver();
         
         // 设置手势监听
         setupWallpaperGestureListener();
     }
     
     /**
-     * 设置壁纸
+     * 注册壁纸变更广播接收器
      */
-    private void setWallpaper(int index) {
-        if (wallpaperImageView == null || index < 0 || index >= wallpaperPaths.length) {
+    private void registerWallpaperReceiver() {
+        if (wallpaperReceiver != null) {
+            return;
+        }
+        wallpaperReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                applyWallpaper();
+            }
+        };
+        IntentFilter filter = new IntentFilter(ThemeManager.ACTION_WALLPAPER_CHANGED);
+        ContextCompat.registerReceiver(this, wallpaperReceiver, filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED);
+    }
+    
+    /**
+     * 应用当前壁纸
+     *
+     * 优先使用从相册选择的自定义壁纸，否则使用已保存的内置壁纸
+     */
+    private void applyWallpaper() {
+        if (wallpaperImageView == null) {
+            return;
+        }
+        if (themeManager == null) {
+            themeManager = new ThemeManager(this);
+        }
+        
+        Uri customUri = themeManager.getWallpaperUri();
+        if (customUri != null) {
+            currentWallpaperIndex = themeManager.getWallpaperIndex();
+            Glide.with(this).load(customUri).centerCrop().into(wallpaperImageView);
             return;
         }
         
-        try {
-            InputStream inputStream = getAssets().open(wallpaperPaths[index]);
-            Bitmap bitmap = BitmapFactory.decodeStream(inputStream);
-            wallpaperImageView.setImageBitmap(bitmap);
-            inputStream.close();
-        } catch (IOException e) {
-            e.printStackTrace();
+        currentWallpaperIndex = themeManager.getWallpaperIndex();
+        Glide.with(this)
+            .load(ThemeManager.getBuiltInWallpaperUri(currentWallpaperIndex))
+            .centerCrop()
+            .into(wallpaperImageView);
+    }
+    
+    /**
+     * 设置内置壁纸并持久化
+     */
+    private void setWallpaper(int index) {
+        if (index < 0 || index >= ThemeManager.BUILT_IN_WALLPAPERS.length) {
+            return;
         }
+        currentWallpaperIndex = index;
+        if (themeManager == null) {
+            themeManager = new ThemeManager(this);
+        }
+        // 手动切换内置壁纸时，取消之前从相册选择的自定义壁纸
+        themeManager.clearWallpaperUri();
+        themeManager.setWallpaperIndex(index);
+        applyWallpaper();
     }
     
     /**
@@ -1343,18 +1497,20 @@ public class MainActivity extends AppCompatActivity {
      * 切换到下一个壁纸
      */
     private void nextWallpaper() {
-        currentWallpaperIndex = (currentWallpaperIndex + 1) % wallpaperPaths.length;
+        int count = ThemeManager.BUILT_IN_WALLPAPERS.length;
+        currentWallpaperIndex = (currentWallpaperIndex + 1) % count;
         setWallpaper(currentWallpaperIndex);
-        Toast.makeText(this, "壁纸 " + (currentWallpaperIndex + 1) + "/" + wallpaperPaths.length, Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "壁纸 " + (currentWallpaperIndex + 1) + "/" + count, Toast.LENGTH_SHORT).show();
     }
     
     /**
      * 切换到上一个壁纸
      */
     private void previousWallpaper() {
-        currentWallpaperIndex = (currentWallpaperIndex - 1 + wallpaperPaths.length) % wallpaperPaths.length;
+        int count = ThemeManager.BUILT_IN_WALLPAPERS.length;
+        currentWallpaperIndex = (currentWallpaperIndex - 1 + count) % count;
         setWallpaper(currentWallpaperIndex);
-        Toast.makeText(this, "壁纸 " + (currentWallpaperIndex + 1) + "/" + wallpaperPaths.length, Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "壁纸 " + (currentWallpaperIndex + 1) + "/" + count, Toast.LENGTH_SHORT).show();
     }
     
     /**
@@ -1362,15 +1518,15 @@ public class MainActivity extends AppCompatActivity {
      */
     private void loadIconsFromAssets() {
         // 导航按钮图标
-        loadImageFromAssets("webui/img/navbar/sys_nav_bar_back.png", imgBack);
-        loadImageFromAssets("webui/img/navbar/sys_nav_bar_home.png", imgHome);
-        loadImageFromAssets("webui/img/navbar/sys_nav_bar_recents.png", imgRecent);
+        loadUiIcon("webui/img/navbar/sys_nav_bar_back.png", imgBack);
+        loadUiIcon("webui/img/navbar/sys_nav_bar_home.png", imgHome);
+        loadUiIcon("webui/img/navbar/sys_nav_bar_recents.png", imgRecent);
         
         // 空调控制图标
-        loadImageFromAssets("webui/img/navbar/ac_bar_power0.png", imgAcPower);
-        loadImageFromAssets("webui/img/navbar/air_control_jian.png", imgAcMinus);
-        loadImageFromAssets("webui/img/navbar/air_control_jia.png", imgAcPlus);
-        loadImageFromAssets("webui/img/navbar/ac_bar_front_defrost0.png", imgDefrostFront);
+        loadUiIcon("webui/img/navbar/ac_bar_power0.png", imgAcPower);
+        loadUiIcon("webui/img/navbar/air_control_jian.png", imgAcMinus);
+        loadUiIcon("webui/img/navbar/air_control_jia.png", imgAcPlus);
+        loadUiIcon("webui/img/navbar/ac_bar_front_defrost0.png", imgDefrostFront);
         
         // 风向图标 - 初始化时设置默认状态
         updateAirDirectionIcon();
@@ -1379,22 +1535,22 @@ public class MainActivity extends AppCompatActivity {
         updateWindLevelIcon();
         
         // 设置图标（使用汽车 logo 图标）
-        loadImageFromAssets("webui/img/navbar/sys_nav_bar_car.png", imgSettings);
+        loadUiIcon("webui/img/navbar/sys_nav_bar_car.png", imgSettings);
 
         // 显示应用图标（九宫格）
         ImageView imgShowApps = findViewById(R.id.img_show_apps);
         if (imgShowApps != null) {
-            loadImageFromAssets("webui/img/navbar/sys_nav_bar_apps.png", imgShowApps);
+            loadUiIcon("webui/img/navbar/sys_nav_bar_apps.png", imgShowApps);
         }
 
         // 后除霜图标
-        loadImageFromAssets("webui/img/navbar/ac_bar_back_defrost0.png", imgDefrostRear);
+        loadUiIcon("webui/img/navbar/ac_bar_back_defrost0.png", imgDefrostRear);
 
         // 风速加减按钮图标
         ImageView imgWindMinus = findViewById(R.id.img_wind_minus);
         ImageView imgWindPlus = findViewById(R.id.img_wind_plus);
-        loadImageFromAssets("webui/img/navbar/air_control_jian.png", imgWindMinus);
-        loadImageFromAssets("webui/img/navbar/air_control_jia.png", imgWindPlus);
+        loadUiIcon("webui/img/navbar/air_control_jian.png", imgWindMinus);
+        loadUiIcon("webui/img/navbar/air_control_jia.png", imgWindPlus);
     }
 
     /**
@@ -1405,7 +1561,7 @@ public class MainActivity extends AppCompatActivity {
         String assetPath = windLevel == 0
             ? "webui/img/navbar/ac_bar_wind_level_0_off_dark.png"
             : String.format("webui/img/navbar/ac_bar_wind_level_%d_on.png", windLevel);
-        loadImageFromAssets(assetPath, imgWindLevel);
+        loadUiIcon(assetPath, imgWindLevel);
     }
     
     /**
@@ -1414,7 +1570,7 @@ public class MainActivity extends AppCompatActivity {
      */
     private void updateAirDirectionIcon() {
         String assetPath = String.format("webui/img/navbar/ac_bar_wind_mode_%d.png", airDirection);
-        loadImageFromAssets(assetPath, imgAirDirection);
+        loadUiIcon(assetPath, imgAirDirection);
     }
     
     /**
@@ -1422,16 +1578,16 @@ public class MainActivity extends AppCompatActivity {
      */
     private void loadStatusBarIcons() {
         // 加载语音助手图标
-        loadImageFromAssets("webui/img/statusbar/statusbar_intelligent_voice.png", imgVoiceAssistant);
+        loadUiIcon("webui/img/statusbar/statusbar_intelligent_voice.png", imgVoiceAssistant);
         
         // 加载 WiFi 图标
-        loadImageFromAssets("webui/img/statusbar/statusbar_wifi_4.png", imgWifi);
+        loadUiIcon("webui/img/statusbar/statusbar_wifi_4.png", imgWifi);
         
         // 加载蓝牙图标
         updateBluetoothIcon();
         
         // 加载 4G 信号图标
-        loadImageFromAssets("webui/img/statusbar/statusbar_data_signal_level_4.png", img4gSignal);
+        loadUiIcon("webui/img/statusbar/statusbar_data_signal_level_4.png", img4gSignal);
         
         // 加载行车记录仪图标
         updateDrivingRecorderIcon();
@@ -1442,9 +1598,9 @@ public class MainActivity extends AppCompatActivity {
      */
     private void updateBluetoothIcon() {
         if (isBluetoothOn) {
-            loadImageFromAssets("webui/img/statusbar/statusbar_bluetooth1.png", imgBluetooth);
+            loadUiIcon("webui/img/statusbar/statusbar_bluetooth1.png", imgBluetooth);
         } else {
-            loadImageFromAssets("webui/img/statusbar/statusbar_bluetooth0.png", imgBluetooth);
+            loadUiIcon("webui/img/statusbar/statusbar_bluetooth0.png", imgBluetooth);
         }
     }
     
@@ -1453,9 +1609,9 @@ public class MainActivity extends AppCompatActivity {
      */
     private void updateDrivingRecorderIcon() {
         if (isDrivingRecorderOn) {
-            loadImageFromAssets("webui/img/statusbar/statusbar_driving_recorder_1.png", imgDrivingRecorder);
+            loadUiIcon("webui/img/statusbar/statusbar_driving_recorder_1.png", imgDrivingRecorder);
         } else {
-            loadImageFromAssets("webui/img/statusbar/statusbar_driving_recorder_0.png", imgDrivingRecorder);
+            loadUiIcon("webui/img/statusbar/statusbar_driving_recorder_0.png", imgDrivingRecorder);
         }
     }
     
@@ -1463,13 +1619,18 @@ public class MainActivity extends AppCompatActivity {
      * 更新档位显示，当前档位显示绿色，其他档位显示灰色
      */
     private void updateGearDisplay() {
-        int greenColor = Color.parseColor("#00FF88"); // 亮绿色，更好的可见性
-        int semiTransparentWhite = Color.parseColor("#B0FFFFFF"); // 半透明白色
-        
-        textGearP.setTextColor(currentGear == 0 ? greenColor : semiTransparentWhite);
-        textGearR.setTextColor(currentGear == 1 ? greenColor : semiTransparentWhite);
-        textGearN.setTextColor(currentGear == 2 ? greenColor : semiTransparentWhite);
-        textGearD.setTextColor(currentGear == 3 ? greenColor : semiTransparentWhite);
+        boolean isNight = isNightMode();
+        int activeGreen = isNight
+            ? getResources().getColor(R.color.accent_green_dark, getTheme())
+            : getResources().getColor(R.color.accent_green_light, getTheme());
+        int dimmed = isNight
+            ? getResources().getColor(R.color.gear_dim_dark, getTheme())
+            : getResources().getColor(R.color.gear_dim_light, getTheme());
+
+        textGearP.setTextColor(currentGear == 0 ? activeGreen : dimmed);
+        textGearR.setTextColor(currentGear == 1 ? activeGreen : dimmed);
+        textGearN.setTextColor(currentGear == 2 ? activeGreen : dimmed);
+        textGearD.setTextColor(currentGear == 3 ? activeGreen : dimmed);
     }
     
     /**
@@ -1496,10 +1657,37 @@ public class MainActivity extends AppCompatActivity {
             InputStream inputStream = getAssets().open(assetPath);
             Bitmap bitmap = BitmapFactory.decodeStream(inputStream);
             imageView.setImageBitmap(bitmap);
+            // 保证之前设置的 PorterDuff 过滤被清除（例如同一 ImageView 先用作 nav 图标后用作彩色 bitmap）
+            imageView.clearColorFilter();
             inputStream.close();
         } catch (IOException e) {
             e.printStackTrace();
         }
+    }
+
+    /**
+     * 加载 UI 图标（导航栏 / 状态栏 / 空调按钮等单色白色 PNG）并根据当前
+     * DayNight 模式自动染色：夜模式保持白色，日间染为深色以保证对比度。
+     *
+     * 这类图标原始设计都是白底透明（单通道白色），需要靠 PorterDuff 染色适配。
+     */
+    private void loadUiIcon(String assetPath, ImageView imageView) {
+        loadImageFromAssets(assetPath, imageView);
+        if (imageView == null) {
+            return;
+        }
+        boolean isNight = isNightMode();
+        int tint = isNight
+            ? getResources().getColor(R.color.icon_tint_dark, getTheme())
+            : getResources().getColor(R.color.icon_tint_light, getTheme());
+        imageView.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
+    }
+
+    /** 当前是否处于夜间（深色）模式 */
+    private boolean isNightMode() {
+        return (getResources().getConfiguration().uiMode
+            & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+            == android.content.res.Configuration.UI_MODE_NIGHT_YES;
     }
 
     private void initDefaultPinnedApps() {
@@ -1688,7 +1876,7 @@ public class MainActivity extends AppCompatActivity {
             imgWifi.setOnClickListener(v -> {
                 isWifiOn = !isWifiOn;
                 if (isWifiOn) {
-                    loadImageFromAssets("webui/img/statusbar/statusbar_wifi_4.png", imgWifi);
+                    loadUiIcon("webui/img/statusbar/statusbar_wifi_4.png", imgWifi);
                     Toast.makeText(this, "WiFi 已开启", Toast.LENGTH_SHORT).show();
                 } else {
                     Toast.makeText(this, "WiFi 已关闭", Toast.LENGTH_SHORT).show();
@@ -1911,9 +2099,9 @@ public class MainActivity extends AppCompatActivity {
         if (img == null) return;
         if (cn.youth996.ui.core.FloatingWindowManager.isAmapFloatShowing()
                 || PipDisplayManager.get().isShowing(getMapPackage())) {
-            loadImageFromAssets("webui/img/navbar/sys_nav_bar_guanbi.png", img);
+            loadUiIcon("webui/img/navbar/sys_nav_bar_guanbi.png", img);
         } else {
-            loadImageFromAssets("webui/img/navbar/sys_nav_bar_xuanfu.png", img);
+            loadUiIcon("webui/img/navbar/sys_nav_bar_xuanfu.png", img);
         }
     }
 
@@ -1989,7 +2177,7 @@ public class MainActivity extends AppCompatActivity {
         updateAcTempDisplay();
         updateWindLevelIcon();
         updateAirDirectionIcon();
-        loadImageFromAssets(isFrontDefrostOn
+        loadUiIcon(isFrontDefrostOn
                 ? "webui/img/navbar/ac_bar_front_defrost1.png"
                 : "webui/img/navbar/ac_bar_front_defrost0.png", imgDefrostFront);
         setAcIconActive(imgDefrostFront, isFrontDefrostOn);
@@ -2025,7 +2213,7 @@ public class MainActivity extends AppCompatActivity {
         }
         // 空调开关图标：开启时切换高亮图标并叠加青色（参考叁迪UI的滤镜激活态）
         if (imgAcPower != null) {
-            loadImageFromAssets(isAcOn
+            loadUiIcon(isAcOn
                     ? "webui/img/navbar/ac_bar_power1.png"
                     : "webui/img/navbar/ac_bar_power0.png", imgAcPower);
             setAcIconActive(imgAcPower, isAcOn);
@@ -2040,9 +2228,17 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         if (active) {
-            imageView.setColorFilter(Color.parseColor("#00C8FF"), PorterDuff.Mode.SRC_IN);
+            // 激活态：统一青色高亮，日/夜模式都够醒目
+            imageView.setColorFilter(
+                getResources().getColor(R.color.dark_tech_accent, getTheme()),
+                PorterDuff.Mode.SRC_IN);
         } else {
-            imageView.clearColorFilter();
+            // 非激活态：恢复日/夜模式下对应的中性图标色，而不是清除 PorterDuff
+            imageView.setColorFilter(
+                isNightMode()
+                    ? getResources().getColor(R.color.icon_tint_dark, getTheme())
+                    : getResources().getColor(R.color.icon_tint_light, getTheme()),
+                PorterDuff.Mode.SRC_IN);
         }
     }
 
@@ -2160,6 +2356,10 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (wallpaperReceiver != null) {
+            unregisterReceiver(wallpaperReceiver);
+            wallpaperReceiver = null;
+        }
         PipDisplayManager.get().releaseAll();
         if (handler != null && timeUpdateRunnable != null) {
             handler.removeCallbacks(timeUpdateRunnable);

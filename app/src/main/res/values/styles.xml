@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.YouthUI" parent="Theme.MaterialComponents.Light.NoActionBar">
+    <style name="Theme.YouthUI" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
         <item name="colorPrimaryDark">@color/primary_dark</item>
         <item name="colorAccent">@color/accent</item>
@@ -12,6 +12,8 @@
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
         <item name="android:windowTranslucentNavigation">true</item>
         <item name="android:windowTranslucentStatus">true</item>
+        <!-- 允许在夜间模式下自动切换 values-night 资源 -->
+        <item name="android:forceDarkAllowed">false</item>
     </style>
 
     <style name="Theme.YouthUI.Transparent" parent="Theme.YouthUI">
@@ -58,7 +60,7 @@
         <item name="contentPadding">12dp</item>
     </style>
 
-    <style name="Theme.YouthUI.FullScreenDialog" parent="Theme.MaterialComponents.Light.Dialog">
+    <style name="Theme.YouthUI.FullScreenDialog" parent="Theme.MaterialComponents.DayNight.Dialog">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowFullscreen">false</item>
         <item name="android:windowIsFloating">false</item>

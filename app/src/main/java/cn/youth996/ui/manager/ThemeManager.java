@@ -1,10 +1,13 @@
 package cn.youth996.ui.manager;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+
+import androidx.appcompat.app.AppCompatDelegate;
 import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -44,8 +47,37 @@ public class ThemeManager {
     /** 壁纸URI键 - 存储壁纸图片的URI */
     private static final String KEY_WALLPAPER_URI = "wallpaper_uri";
 
-    /** 主题模式键 - 存储当前主题模式 */
+    /** 内置壁纸索引键 - 存储当前选中的内置壁纸 */
+    private static final String KEY_WALLPAPER_INDEX = "wallpaper_index";
+
+    /** 壁纸变更广播 - 设置页修改壁纸后通知桌面刷新 */
+    public static final String ACTION_WALLPAPER_CHANGED = "cn.youth996.ui.action.WALLPAPER_CHANGED";
+
+    /** 内置壁纸资源路径 */
+    public static final String[] BUILT_IN_WALLPAPERS = {
+        "webui/wallpaper/1.jpg",
+        "webui/wallpaper/2.jpg",
+        "webui/wallpaper/3.jpg",
+        "webui/wallpaper/4.jpg",
+        "webui/wallpaper/5.jpg",
+        "webui/wallpaper/6.jpg",
+        "webui/wallpaper/7.jpg",
+        "webui/wallpaper/8.jpg",
+        "webui/wallpaper/9.jpg",
+        "webui/wallpaper/10.jpg"
+    };
+
+    /** 内置壁纸的 asset URI 前缀 */
+    private static final String ASSET_URI_PREFIX = "file:///android_asset/";
+
+    /**
+     * 主题模式键 - 存储当前主题模式
+     * 取值见 {@link ThemeMode}: LIGHT=0 / DARK=1 / AUTO=2
+     */
     private static final String KEY_THEME_MODE = "theme_mode";
+
+    /** 主题变更广播 - 设置页修改昼夜模式后通知 Activity 刷新 */
+    public static final String ACTION_THEME_CHANGED = "cn.youth996.ui.action.THEME_CHANGED";
 
     /** 强调色键 - 存储主题强调色 */
     private static final String KEY_ACCENT_COLOR = "accent_color";
@@ -85,6 +117,63 @@ public class ThemeManager {
     public void setWallpaper(Uri uri) {
         // 将URI转换为字符串并存储
         prefs.edit().putString(KEY_WALLPAPER_URI, uri.toString()).apply();
+    }
+
+    /**
+     * 清除自定义壁纸
+     *
+     * 切换回内置壁纸时调用
+     */
+    public void clearWallpaperUri() {
+        prefs.edit().remove(KEY_WALLPAPER_URI).apply();
+    }
+
+    /**
+     * 设置内置壁纸索引
+     *
+     * @param index 内置壁纸列表中的下标
+     */
+    public void setWallpaperIndex(int index) {
+        prefs.edit().putInt(KEY_WALLPAPER_INDEX, index).apply();
+    }
+
+    /**
+     * 获取内置壁纸索引
+     *
+     * @return 当前内置壁纸下标，默认0
+     */
+    public int getWallpaperIndex() {
+        int index = prefs.getInt(KEY_WALLPAPER_INDEX, 0);
+        if (index < 0 || index >= BUILT_IN_WALLPAPERS.length) {
+            return 0;
+        }
+        return index;
+    }
+
+    /**
+     * 获取内置壁纸的 asset URI
+     *
+     * @param index 内置壁纸下标
+     * @return 可直接交给图片加载库使用的URI字符串
+     */
+    public static String getBuiltInWallpaperUri(int index) {
+        if (index < 0 || index >= BUILT_IN_WALLPAPERS.length) {
+            index = 0;
+        }
+        return ASSET_URI_PREFIX + BUILT_IN_WALLPAPERS[index];
+    }
+
+    /**
+     * 通知桌面壁纸已变更
+     *
+     * 由设置页在修改壁纸后调用，桌面收到广播后立即刷新壁纸
+     *
+     * @param context 上下文对象
+     */
+    public static void notifyWallpaperChanged(Context context) {
+        Intent intent = new Intent(ACTION_WALLPAPER_CHANGED);
+        intent.setPackage(context.getPackageName());
+        context.sendBroadcast(intent);
     }
 
     /**
@@ -131,15 +220,30 @@ public class ThemeManager {
     }
 
     /**
-     * 设置主题模式
+     * 设置主题模式并立即应用
      *
-     * 保存主题模式到SharedPreferences,
-     * 模式包括：浅色模式、深色模式、自动模式
+     * 保存偏好后同步调用 AppCompatDelegate.setDefaultNightMode，
+     * 使 Activity 在 recreate 后按 values-night 自动切换配色。
      *
-     * @param mode 主题模式（0-浅色,1-深色,2-自动）
+     * @param mode 主题模式（0-浅色, 1-深色, 2-自动）
      */
     public void setThemeMode(int mode) {
-        // 保存主题模式
+        if (mode < ThemeMode.LIGHT || mode > ThemeMode.AUTO) {
+            mode = ThemeMode.AUTO;
+        }
+        prefs.edit().putInt(KEY_THEME_MODE, mode).apply();
+        AppCompatDelegate.setDefaultNightMode(toNightMode(mode));
+    }
+
+    /**
+     * 仅持久化主题模式（不立即应用）
+     *
+     * 一般用 {@link #setThemeMode(int)}；此方法用于需要批量保存后统一 apply 的场景。
+     */
+    public void persistThemeMode(int mode) {
+        if (mode < ThemeMode.LIGHT || mode > ThemeMode.AUTO) {
+            mode = ThemeMode.AUTO;
+        }
         prefs.edit().putInt(KEY_THEME_MODE, mode).apply();
     }
 
@@ -147,13 +251,51 @@ public class ThemeManager {
      * 获取主题模式
      *
      * 从SharedPreferences读取主题模式,
-     * 默认为浅色模式
+     * 默认为自动跟随系统
      *
-     * @return 当前主题模式
+     * @return 当前主题模式常量 {@link ThemeMode}
      */
     public int getThemeMode() {
-        // 读取主题模式,默认为浅色模式
-        return prefs.getInt(KEY_THEME_MODE, ThemeMode.LIGHT);
+        return prefs.getInt(KEY_THEME_MODE, ThemeMode.AUTO);
+    }
+
+    /**
+     * 应用已保存的昼夜模式
+     *
+     * 在 Application.onCreate 或首个 Activity.onCreate 早期调用，
+     * 保证任何 Activity 加载 resources 前已选对 notnight/night 目录。
+     * 幂等：setDefaultNightMode 仅当值变更时才触发后续 recreate。
+     *
+     * @param context 任意 Context
+     */
+    public static void applyNightMode(Context context) {
+        int mode = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_THEME_MODE, ThemeMode.AUTO);
+        AppCompatDelegate.setDefaultNightMode(toNightMode(mode));
+    }
+
+    /**
+     * 发送主题变更广播
+     *
+     * 设置页修改昼夜模式后，Activity.onResume 收到广播可主动 recreate 刷新。
+     */
+    public static void notifyThemeChanged(Context context) {
+        Intent intent = new Intent(ACTION_THEME_CHANGED);
+        intent.setPackage(context.getPackageName());
+        context.sendBroadcast(intent);
+    }
+
+    /** 将本类的 ThemeMode 常量映射到 AppCompatDelegate 的 NightMode 常量 */
+    private static int toNightMode(int mode) {
+        switch (mode) {
+            case ThemeMode.LIGHT:
+                return AppCompatDelegate.MODE_NIGHT_NO;
+            case ThemeMode.DARK:
+                return AppCompatDelegate.MODE_NIGHT_YES;
+            case ThemeMode.AUTO:
+            default:
+                return AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
+        }
     }
 
     /**

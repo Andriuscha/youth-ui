@@ -15,6 +15,7 @@ import android.widget.RadioGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentTransaction;
@@ -53,6 +54,7 @@ public class SettingsDialogFragment extends DialogFragment {
 
         initViews(view);
         setupListeners();
+        updateTabTextColors();
         showContent(0);
     }
 
@@ -93,6 +95,7 @@ public class SettingsDialogFragment extends DialogFragment {
     private void setupListeners() {
         if (radioGroupTabs != null) {
             radioGroupTabs.setOnCheckedChangeListener((group, checkedId) -> {
+                updateTabTextColors();
                 if (checkedId == R.id.radio_basic) {
                     showContent(0);
                 } else if (checkedId == R.id.radio_theme) {
@@ -109,6 +112,26 @@ public class SettingsDialogFragment extends DialogFragment {
 
         if (btnClose != null) {
             btnClose.setOnClickListener(v -> dismiss());
+        }
+    }
+
+    /**
+     * 左侧 Tab 选中/未选中文字颜色联动。
+     *
+     * RadioButton 的 android:textColor 无法随 state_checked 切换，
+     * 这里在 checked 变更时手动把选中项染成 @color/settings_tab_text_checked（昼夜模式不同），
+     * 其他项恢复普通色，保证选中高亮完整。
+     */
+    private void updateTabTextColors() {
+        if (getContext() == null || radioGroupTabs == null) return;
+        int checkedId = radioGroupTabs.getCheckedRadioButtonId();
+        int checkedColor = ContextCompat.getColor(requireContext(), R.color.settings_tab_text_checked);
+        int normalColor = ContextCompat.getColor(requireContext(), R.color.settings_tab_text);
+        for (int i = 0; i < radioGroupTabs.getChildCount(); i++) {
+            View child = radioGroupTabs.getChildAt(i);
+            if (!(child instanceof RadioButton)) continue;
+            RadioButton rb = (RadioButton) child;
+            rb.setTextColor(rb.getId() == checkedId ? checkedColor : normalColor);
         }
     }
 

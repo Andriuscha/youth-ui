@@ -5,8 +5,10 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.PorterDuff;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.LayoutInflater;
@@ -125,6 +127,7 @@ public class CardManager {
             InputStream is = activity.getAssets().open("webui/img/widget/automap_logo.png");
             Bitmap bitmap = BitmapFactory.decodeStream(is);
             imgNavIcon.setImageBitmap(bitmap);
+            clearTint(imgNavIcon);
             is.close();
         } catch (IOException e) {
             e.printStackTrace();
@@ -134,6 +137,7 @@ public class CardManager {
             InputStream is = activity.getAssets().open("webui/img/widget/nav_btn_home.png");
             Bitmap bitmap = BitmapFactory.decodeStream(is);
             imgNavHome.setImageBitmap(bitmap);
+            applyMonochromeTint(imgNavHome);
             is.close();
         } catch (IOException e) {
             e.printStackTrace();
@@ -143,6 +147,7 @@ public class CardManager {
             InputStream is = activity.getAssets().open("webui/img/widget/nav_btn_gongsi.png");
             Bitmap bitmap = BitmapFactory.decodeStream(is);
             imgNavCompany.setImageBitmap(bitmap);
+            applyMonochromeTint(imgNavCompany);
             is.close();
         } catch (IOException e) {
             e.printStackTrace();
@@ -284,6 +289,7 @@ public class CardManager {
             InputStream is = activity.getAssets().open("webui/img/widget/byd_song.png");
             Bitmap bitmap = BitmapFactory.decodeStream(is);
             imgCar.setImageBitmap(bitmap);
+            clearTint(imgCar);
             is.close();
         } catch (IOException e) {
             e.printStackTrace();
@@ -293,6 +299,7 @@ public class CardManager {
             InputStream is = activity.getAssets().open("webui/img/widget/car_lock2.png");
             Bitmap bitmap = BitmapFactory.decodeStream(is);
             imgLockUnlock.setImageBitmap(bitmap);
+            applyMonochromeTint(imgLockUnlock);
             is.close();
         } catch (IOException e) {
             e.printStackTrace();
@@ -302,6 +309,7 @@ public class CardManager {
             InputStream is = activity.getAssets().open("webui/img/widget/control_trunck0.png");
             Bitmap bitmap = BitmapFactory.decodeStream(is);
             imgTrunk.setImageBitmap(bitmap);
+            applyMonochromeTint(imgTrunk);
             is.close();
         } catch (IOException e) {
             e.printStackTrace();
@@ -315,12 +323,14 @@ public class CardManager {
                     InputStream is = activity.getAssets().open("webui/img/widget/car_lock2.png");
                     Bitmap bitmap = BitmapFactory.decodeStream(is);
                     imgLockUnlock.setImageBitmap(bitmap);
+                    applyMonochromeTint(imgLockUnlock);
                     is.close();
                     Toast.makeText(activity, "车辆已解锁", Toast.LENGTH_SHORT).show();
                 } else {
                     InputStream is = activity.getAssets().open("webui/img/widget/car_lock1.png");
                     Bitmap bitmap = BitmapFactory.decodeStream(is);
                     imgLockUnlock.setImageBitmap(bitmap);
+                    applyMonochromeTint(imgLockUnlock);
                     is.close();
                     Toast.makeText(activity, "车辆已上锁", Toast.LENGTH_SHORT).show();
                 }
@@ -339,12 +349,14 @@ public class CardManager {
                     InputStream is = activity.getAssets().open("webui/img/widget/control_trunck0.png");
                     Bitmap bitmap = BitmapFactory.decodeStream(is);
                     imgTrunk.setImageBitmap(bitmap);
+                    applyMonochromeTint(imgTrunk);
                     is.close();
                     Toast.makeText(activity, "后备箱已关闭", Toast.LENGTH_SHORT).show();
                 } else {
                     InputStream is = activity.getAssets().open("webui/img/widget/control_trunck1.png");
                     Bitmap bitmap = BitmapFactory.decodeStream(is);
                     imgTrunk.setImageBitmap(bitmap);
+                    applyMonochromeTint(imgTrunk);
                     is.close();
                     Toast.makeText(activity, "后备箱已打开", Toast.LENGTH_SHORT).show();
                 }
@@ -366,6 +378,7 @@ public class CardManager {
             InputStream is = activity.getAssets().open("webui/img/widget/car_ty.png");
             Bitmap bitmap = BitmapFactory.decodeStream(is);
             imgCarTy.setImageBitmap(bitmap);
+            clearTint(imgCarTy);
             is.close();
         } catch (IOException e) {
             e.printStackTrace();
@@ -717,5 +730,32 @@ public class CardManager {
             updateTirePressureColor(textTireRl, rl);
             updateTirePressureColor(textTireRr, rr);
         }
+    }
+
+    /**
+     * 给单色（单通道） bitmap icon 应用基于 DayNight 模式的 PorterDuff.SRC_IN 染色。
+     *
+     * 叁迪UI的 nav_btn_home / nav_btn_gongsi / car_lock* / control_trunck* 等卡片图标
+     * 原始全是白底透明的单色 PNG，在浅色卡片上几乎看不见；深色模式下同理。
+     * 统一用 Android 官方 DayNight 语义色染成"深色 or 白色"即可。
+     *
+     * 彩色 bitmap（automap_logo / byd_song / music_cover / car_ty）**不要**调这个方法，
+     * 彩色图不需要 PorterDuff 覆盖，直接 setImageBitmap 后 clearColorFilter 即可。
+     */
+    private void applyMonochromeTint(ImageView imageView) {
+        if (imageView == null) return;
+        boolean isNight = (activity.getResources().getConfiguration().uiMode
+            & Configuration.UI_MODE_NIGHT_MASK)
+            == Configuration.UI_MODE_NIGHT_YES;
+        int tint = isNight
+            ? activity.getResources().getColor(R.color.icon_tint_dark)
+            : activity.getResources().getColor(R.color.icon_tint_light);
+        imageView.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
+    }
+
+    /** 清除 PorterDuff，给彩色 bitmap 使用（如地图 logo / 汽车图 / 封面图） */
+    private void clearTint(ImageView imageView) {
+        if (imageView == null) return;
+        imageView.clearColorFilter();
     }
 }

@@ -1,6 +1,10 @@
 package cn.youth996.ui.settings;
 
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.Manifest;
+import android.app.AlertDialog;
 import android.app.AppOpsManager;
 import android.content.Context;
 import android.content.Intent;
@@ -12,9 +16,13 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
 import android.provider.Settings;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -22,6 +30,8 @@ import android.widget.RadioGroup;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.text.Editable;
+import android.text.TextWatcher;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -78,6 +88,12 @@ public class SettingsSystemFragment extends Fragment {
     private TextView textThirdPipPackage;
     private Switch switchThirdPipMode;
 
+    private LinearLayout layoutMapFloatCustomize;
+    private TextView textMapFloatCustomStatus;
+
+    private LinearLayout layoutMusicCardCustomize;
+    private TextView textMusicCardCustomStatus;
+
     private SharedPreferences prefs;
 
     @Nullable
@@ -132,6 +148,12 @@ public class SettingsSystemFragment extends Fragment {
         imgThirdPipIcon = view.findViewById(R.id.img_third_pip_icon);
         textThirdPipPackage = view.findViewById(R.id.text_third_pip_package);
         switchThirdPipMode = view.findViewById(R.id.switch_third_pip_mode);
+
+        layoutMapFloatCustomize = view.findViewById(R.id.layout_map_float_customize);
+        textMapFloatCustomStatus = view.findViewById(R.id.text_map_float_custom_status);
+
+        layoutMusicCardCustomize = view.findViewById(R.id.layout_music_card_customize);
+        textMusicCardCustomStatus = view.findViewById(R.id.text_music_card_custom_status);
     }
 
     private void loadSettings() {
@@ -176,6 +198,8 @@ public class SettingsSystemFragment extends Fragment {
         }
         updateLayoutModeUi(layoutMode);
         refreshThirdPipApp();
+        refreshMapFloatCustomizeStatus();
+        refreshMusicCardCustomizeStatus();
     }
 
     /**
@@ -523,6 +547,14 @@ public class SettingsSystemFragment extends Fragment {
                 applyCardPipSettings();
             });
         }
+
+        if (layoutMapFloatCustomize != null) {
+            layoutMapFloatCustomize.setOnClickListener(v -> showMapFloatCustomizeDialog());
+        }
+
+        if (layoutMusicCardCustomize != null) {
+            layoutMusicCardCustomize.setOnClickListener(v -> showMusicCardCustomizeDialog());
+        }
     }
 
     /**
@@ -823,6 +855,358 @@ public class SettingsSystemFragment extends Fragment {
         if (clipboard != null) {
             clipboard.setPrimaryClip(clip);
         }
+    }
+
+    // ==================== 悬浮地图窗口自定义 ====================
+
+    /** 回显"悬浮地图窗口自定义"行的副标题（当前值 or "未启用，使用默认位置"） */
+    private void refreshMapFloatCustomizeStatus() {
+        if (getContext() == null || textMapFloatCustomStatus == null) return;
+        if (cn.youth996.ui.core.FloatingWindowManager.isMapCustomizeEnabled(requireContext())) {
+            cn.youth996.ui.core.FloatingWindowManager.MapCustomize c =
+                    cn.youth996.ui.core.FloatingWindowManager.getMapCustomize(requireContext());
+            textMapFloatCustomStatus.setText("已启用：top=" + c.topDp + "dp  left=" + c.leftDp
+                    + "dp  " + c.widthDp + "x" + c.heightDp + "dp");
+        } else {
+            textMapFloatCustomStatus.setText("未启用：使用默认位置，点击自定义");
+        }
+    }
+
+    // ==================== 音乐卡片窗口自定义 ====================
+
+    /** 回显"音乐卡片窗口自定义"行的副标题 */
+    private void refreshMusicCardCustomizeStatus() {
+        if (getContext() == null || textMusicCardCustomStatus == null) return;
+        if (cn.youth996.ui.core.FloatingWindowManager.isMusicCustomizeEnabled(requireContext())) {
+            cn.youth996.ui.core.FloatingWindowManager.MapCustomize c =
+                    cn.youth996.ui.core.FloatingWindowManager.getMusicCustomize(requireContext());
+            textMusicCardCustomStatus.setText("已启用：top=" + c.topDp + "dp  left=" + c.leftDp
+                    + "dp  " + c.widthDp + "x" + c.heightDp + "dp");
+        } else {
+            textMusicCardCustomStatus.setText("未启用：使用默认位置（紧贴悬浮地图右侧）");
+        }
+    }
+
+    /**
+     * 弹出"音乐卡片窗口自定义"对话框。
+     * 复用地图自定义对话框的布局与逻辑，仅数据来源和默认值不同。
+     */
+    private void showMusicCardCustomizeDialog() {
+        if (getContext() == null) return;
+        LayoutInflater inflater = LayoutInflater.from(requireContext());
+        View dialogView = inflater.inflate(R.layout.dialog_map_pip_customize, null);
+
+        AlertDialog dialog = new AlertDialog.Builder(requireContext())
+                .setTitle("音乐卡片窗口自定义")
+                .setView(dialogView)
+                .create();
+
+        dialog.setCancelable(true);
+        dialog.show();
+
+        FrameLayout framePreview = dialogView.findViewById(R.id.frame_pip_preview);
+
+        cn.youth996.ui.core.FloatingWindowManager.MapCustomize current;
+        if (cn.youth996.ui.core.FloatingWindowManager.isMusicCustomizeEnabled(requireContext())) {
+            current = cn.youth996.ui.core.FloatingWindowManager.getMusicCustomize(requireContext());
+        } else {
+            current = cn.youth996.ui.core.FloatingWindowManager.getDefaultMusicCustomize(requireContext());
+        }
+
+        float density = requireContext().getResources().getDisplayMetrics().density;
+        int screenW = requireContext().getResources().getDisplayMetrics().widthPixels;
+        int screenH = requireContext().getResources().getDisplayMetrics().heightPixels;
+        int screenWDp = Math.round(screenW / density);
+        int screenHDp = Math.round(screenH / density);
+
+        // left 上限允许到"屏宽 - 最小宽度(150dp) - 8dp 安全边距"，让用户能把卡片贴到右边缘
+        int maxLeftForMusic = Math.max(200, screenWDp - 150 - 8);
+        int maxTopForMusic = Math.max(200, screenHDp - 80 - 8);
+
+        final int[] values = new int[] {
+                clamp(current.topDp, 0, maxTopForMusic),
+                clamp(current.leftDp, 8, maxLeftForMusic),
+                clamp(current.widthDp, 150, 2000),
+                clamp(current.heightDp, 80, 2000),
+                clamp(current.cornerDp, 0, 60)
+        };
+
+        int previewContainerW = (int) (360 * density);
+        int previewContainerH = (int) (200 * density);
+
+        int[] step = new int[] { 2, 2, 2, 2, 2 };
+        int[] min = new int[] { 0, 8, 150, 80, 0 };
+        int[] max = new int[] { maxTopForMusic, maxLeftForMusic, 2000, 2000, 60 };
+        int[] ids = new int[] {
+                R.id.stepper_top, R.id.stepper_left, R.id.stepper_width,
+                R.id.stepper_height, R.id.stepper_corner
+        };
+
+        Runnable refreshPreview = () -> applyPreview(framePreview, values[0], values[1],
+                values[2], values[3], values[4], previewContainerW, previewContainerH, density);
+
+        for (int i = 0; i < ids.length; i++) {
+            LinearLayout stepper = dialogView.findViewById(ids[i]);
+            bindStepperEditText(stepper, values, i, step[i], min[i], max[i], refreshPreview);
+        }
+        refreshPreview.run();
+
+        dialogView.findViewById(R.id.btn_reset).setOnClickListener(v -> {
+            cn.youth996.ui.core.FloatingWindowManager.MapCustomize def =
+                    cn.youth996.ui.core.FloatingWindowManager.getDefaultMusicCustomize(requireContext());
+            values[0] = clamp(def.topDp, 0, maxTopForMusic);
+            values[1] = clamp(def.leftDp, 8, maxLeftForMusic);
+            values[2] = clamp(def.widthDp, 150, 2000);
+            values[3] = clamp(def.heightDp, 80, 2000);
+            values[4] = clamp(def.cornerDp, 0, 60);
+            // 同步所有步进器的 EditText 显示（setText 会触发 bindStepperEditText 里的 TextWatcher，幂等安全）
+            for (int i = 0; i < ids.length; i++) {
+                LinearLayout stepper = dialogView.findViewById(ids[i]);
+                EditText edit = stepper.findViewById(R.id.text_value);
+                edit.setText(String.valueOf(values[i]));
+            }
+            refreshPreview.run();
+        });
+
+        dialogView.findViewById(R.id.btn_ok).setOnClickListener(v -> {
+            cn.youth996.ui.core.FloatingWindowManager.MapCustomize newValue =
+                    new cn.youth996.ui.core.FloatingWindowManager.MapCustomize(
+                            true, values[0], values[1], values[2], values[3], values[4]);
+            cn.youth996.ui.core.FloatingWindowManager.setMusicCustomize(requireContext(), newValue);
+            refreshMusicCardCustomizeStatus();
+            // 通知 MainActivity 立即重新应用（如果音乐卡当前 VISIBLE）
+            if (getActivity() instanceof cn.youth996.ui.core.MainActivity) {
+                ((cn.youth996.ui.core.MainActivity) getActivity()).applyMusicCardCustomize();
+            }
+            dialog.dismiss();
+        });
+    }
+
+    /**
+     * 弹出"悬浮地图窗口自定义"对话框（参考叁迪UI 设置页的悬浮地图窗口自定义面板）。
+     * 实时预览：拖动步进器时预览区域同步更新模拟悬浮窗的位置/尺寸/圆角。
+     */
+    private void showMapFloatCustomizeDialog() {
+        if (getContext() == null) return;
+        LayoutInflater inflater = LayoutInflater.from(requireContext());
+        View dialogView = inflater.inflate(R.layout.dialog_map_pip_customize, null);
+
+        AlertDialog dialog = new AlertDialog.Builder(requireContext())
+                .setTitle("悬浮地图窗口自定义")
+                .setView(dialogView)
+                .setNegativeButton(null, null)   // 不用 AlertDialog 默认按钮，我们用自定义布局里的
+                .setPositiveButton(null, null)
+                .create();
+
+        // 先 inflate 后才能 setTitle（setTitle 要 dialog 已 create）
+        dialog.setCancelable(true);
+        dialog.show();
+
+        FrameLayout framePreview = dialogView.findViewById(R.id.frame_pip_preview);
+
+        // --- 当前编辑的值（dp） ---
+        cn.youth996.ui.core.FloatingWindowManager.MapCustomize current =
+                cn.youth996.ui.core.FloatingWindowManager.getMapCustomize(requireContext());
+        if (!cn.youth996.ui.core.FloatingWindowManager.isMapCustomizeEnabled(requireContext())) {
+            current = cn.youth996.ui.core.FloatingWindowManager.getDefaultCustomize(requireContext());
+        }
+
+        // left/top 上限按设备屏宽动态计算（悬浮地图大面板最小宽 200dp，最小高 150dp）
+        int screenWMap = requireContext().getResources().getDisplayMetrics().widthPixels;
+        int screenHMap = requireContext().getResources().getDisplayMetrics().heightPixels;
+        int densityMap = (int) requireContext().getResources().getDisplayMetrics().density;
+        int maxLeftForMap = Math.max(200, Math.round(screenWMap / (float) densityMap) - 200 - 8);
+        int maxTopForMap = Math.max(200, Math.round(screenHMap / (float) densityMap) - 150 - 8);
+
+        final int[] values = new int[] {
+                clamp(current.topDp, 8, maxTopForMap),
+                clamp(current.leftDp, 8, maxLeftForMap),
+                clamp(current.widthDp, 200, 2000),
+                clamp(current.heightDp, 150, 1200),
+                clamp(current.cornerDp, 0, 60)
+        };
+
+        // 预览区：屏幕宽/高用 200dp/360dp（dialog 的预览容器），scale 后显示模拟窗口
+        float density = requireContext().getResources().getDisplayMetrics().density;
+        int previewContainerW = (int) (360 * density); // 估 dialog 的 content 宽
+        int previewContainerH = (int) (200 * density);
+
+        // --- 绑定 5 个步进器（支持 +/- 和直接输入数字） ---
+        int[] step = new int[] { 2, 2, 2, 2, 2 };
+        int[] min = new int[] { 8, 8, 200, 150, 0 };
+        int[] max = new int[] { maxTopForMap, maxLeftForMap, 2000, 1200, 60 };
+        int[] ids = new int[] {
+                R.id.stepper_top, R.id.stepper_left, R.id.stepper_width,
+                R.id.stepper_height, R.id.stepper_corner
+        };
+
+        Runnable refreshPreview = () -> applyPreview(framePreview, values[0], values[1],
+                values[2], values[3], values[4], previewContainerW, previewContainerH, density);
+
+        for (int i = 0; i < ids.length; i++) {
+            LinearLayout stepper = dialogView.findViewById(ids[i]);
+            bindStepperEditText(stepper, values, i, step[i], min[i], max[i], refreshPreview);
+        }
+        refreshPreview.run();
+
+        // --- 底部按钮 ---
+        dialogView.findViewById(R.id.btn_reset).setOnClickListener(v -> {
+            cn.youth996.ui.core.FloatingWindowManager.MapCustomize def =
+                    cn.youth996.ui.core.FloatingWindowManager.getDefaultCustomize(requireContext());
+            values[0] = clamp(def.topDp, 8, maxTopForMap);
+            values[1] = clamp(def.leftDp, 8, maxLeftForMap);
+            values[2] = clamp(def.widthDp, 200, 2000);
+            values[3] = clamp(def.heightDp, 150, 1200);
+            values[4] = clamp(def.cornerDp, 0, 60);
+            // 同步所有步进器的 EditText 显示
+            for (int i = 0; i < ids.length; i++) {
+                LinearLayout stepper = dialogView.findViewById(ids[i]);
+                EditText edit = stepper.findViewById(R.id.text_value);
+                edit.setText(String.valueOf(values[i]));
+            }
+            refreshPreview.run();
+        });
+
+        dialogView.findViewById(R.id.btn_ok).setOnClickListener(v -> {
+            cn.youth996.ui.core.FloatingWindowManager.MapCustomize newValue =
+                    new cn.youth996.ui.core.FloatingWindowManager.MapCustomize(
+                            true, values[0], values[1], values[2], values[3], values[4]);
+            cn.youth996.ui.core.FloatingWindowManager.setMapCustomize(requireContext(), newValue);
+            refreshMapFloatCustomizeStatus();
+            // 如果悬浮地图正在显示，立即用新参数重建
+            if (cn.youth996.ui.core.FloatingWindowManager.isAmapFloatShowing()) {
+                cn.youth996.ui.core.FloatingWindowManager.hideAmapFloatMap(requireContext());
+                cn.youth996.ui.core.FloatingWindowManager.showAmapFloatMap(requireContext());
+            }
+            dialog.dismiss();
+        });
+    }
+
+    /**
+     * 在预览 FrameLayout 里，根据 dp 值和预览容器尺寸，动态设置模拟悬浮窗的位置/大小/圆角。
+     * 缩放：模拟窗的 dp 值 → 映射到预览容器（取屏宽/预览容器宽度比作为 scale）。
+     */
+    private static void applyPreview(View previewFrame,
+                                     int topDp, int leftDp, int widthDp, int heightDp, int cornerDp,
+                                     int containerW, int containerH, float density) {
+        // 参考屏幕宽（以设备实际宽度为准），这样 topDp/leftDp/widthDp 是真实设备上的 dp
+        int realScreenW = previewFrame.getResources().getDisplayMetrics().widthPixels;
+        int realScreenH = previewFrame.getResources().getDisplayMetrics().heightPixels;
+
+        float scaleX = (float) containerW / realScreenW;
+        float scaleY = (float) containerH / realScreenH;
+        float scale = Math.min(scaleX, scaleY);
+
+        int topPx = Math.round(topDp * density * scale);
+        int leftPx = Math.round(leftDp * density * scale);
+        int widthPx = Math.round(widthDp * density * scale);
+        int heightPx = Math.round(heightDp * density * scale);
+
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) previewFrame.getLayoutParams();
+        // FrameLayout.LayoutParams 的 x/y 只在 API 19+ 生效，用 marginStart + marginTop 模拟
+        lp.width = widthPx;
+        lp.height = heightPx;
+        lp.setMargins(leftPx, topPx, 0, 0);
+        previewFrame.setLayoutParams(lp);
+
+        // 圆角（drawable 目前是 card_background_rounded.xml，圆角固定 16dp；
+        // 直接给 FrameLayout 设置 GradientDrawable 覆盖背景）
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.RECTANGLE);
+        gd.setCornerRadius(Math.max(0, cornerDp) * density);
+        gd.setStroke((int) (1 * density), 0x26000000);
+        gd.setColor(0x331A1A2E);
+        previewFrame.setBackground(gd);
+    }
+
+    private static int clamp(int v, int min, int max) {
+        if (v < min) return min;
+        if (v > max) return max;
+        return v;
+    }
+
+    /**
+     * 绑定一个步进器（layout_map_custom_stepper.xml）。
+     * EditText 直接输入和 +/- 按钮双向联动：
+     *   - 输入 → 同步到 values[index] + 实时调用 onChanged（刷新预览）
+     *   - 按钮 → 修改 values[index] → setText 更新 EditText（内部会忽略我们自己 set 的文字事件）
+     *   - 失焦 → clamp 范围
+     *
+     * @param stepper  inflate 出来的步进器 LinearLayout（含 id=btn_minus/text_value/btn_plus）
+     * @param values   外部维护的值数组（会被就地修改）
+     * @param index    当前步进器对应的数组下标
+     * @param step     +/- 的步长
+     * @param min      最小允许值
+     * @param max      最大允许值
+     * @param onChanged 值变化时的回调（用来刷新预览/底部按钮状态）
+     */
+    private static void bindStepperEditText(LinearLayout stepper,
+                                            final int[] values, final int index,
+                                            final int step, final int min, final int max,
+                                            final Runnable onChanged) {
+        final EditText edit = stepper.findViewById(R.id.text_value);
+        ImageView btnMinus = stepper.findViewById(R.id.btn_minus);
+        ImageView btnPlus = stepper.findViewById(R.id.btn_plus);
+
+        // 标记：防止我们自己 setText 时触发 TextWatcher
+        final boolean[] editingFromCode = new boolean[]{false};
+
+        // 初始显示
+        edit.setText(String.valueOf(values[index]));
+
+        btnMinus.setOnClickListener(v -> {
+            values[index] = clamp(values[index] - step, min, max);
+            editingFromCode[0] = true;
+            edit.setText(String.valueOf(values[index]));
+            editingFromCode[0] = false;
+            edit.setSelection(edit.getText().length());
+            onChanged.run();
+        });
+        btnPlus.setOnClickListener(v -> {
+            values[index] = clamp(values[index] + step, min, max);
+            editingFromCode[0] = true;
+            edit.setText(String.valueOf(values[index]));
+            editingFromCode[0] = false;
+            edit.setSelection(edit.getText().length());
+            onChanged.run();
+        });
+
+        edit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (editingFromCode[0]) return;
+                if (s.length() == 0) return; // 允许暂时为空，失焦再补
+                try {
+                    int parsed = Integer.parseInt(s.toString());
+                    values[index] = clamp(parsed, min, max);
+                    // 如果输入超出了范围，clamp 后修正显示
+                    if (values[index] != parsed) {
+                        editingFromCode[0] = true;
+                        edit.setText(String.valueOf(values[index]));
+                        editingFromCode[0] = false;
+                        edit.setSelection(edit.getText().length());
+                    }
+                    onChanged.run();
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        });
+
+        edit.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) {
+                // 失焦时 clamp + 清理空值
+                try {
+                    int parsed = Integer.parseInt(edit.getText().toString());
+                    values[index] = clamp(parsed, min, max);
+                } catch (NumberFormatException e) {
+                    values[index] = clamp(values[index], min, max);
+                }
+                editingFromCode[0] = true;
+                edit.setText(String.valueOf(values[index]));
+                editingFromCode[0] = false;
+            }
+        });
     }
 
     private String getLocalIpAddress() {

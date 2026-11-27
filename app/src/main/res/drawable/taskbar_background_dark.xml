@@ -4,7 +4,7 @@
     <gradient
         android:type="linear"
         android:angle="90"
-        android:startColor="#661A1A2E"
-        android:centerColor="#660D0D1F"
-        android:endColor="#661A1A2E" />
+        android:startColor="@color/taskbar_gradient_start_night"
+        android:centerColor="@color/taskbar_gradient_center_night"
+        android:endColor="@color/taskbar_gradient_end_night" />
 </shape>

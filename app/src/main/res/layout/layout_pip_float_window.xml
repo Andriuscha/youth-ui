@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:scaleType="centerCrop"
-        android:background="#2D2D2D"
+        android:background="@color/pip_window_bg_night"
         android:contentDescription="高德地图预览" />
 
     <!-- 提示文字 -->
@@ -22,7 +22,7 @@
         android:text="高德地图"
         android:textSize="12sp"
         android:textColor="@color/dark_tech_accent"
-        android:background="#80000000"
+        android:background="@color/pip_window_bar_night"
         android:padding="8dp" />
 
 </FrameLayout>
