@@ -83,9 +83,14 @@ public class SettingsSystemFragment extends Fragment {
     private RadioButton radioLayoutTwo;
     private RadioButton radioLayoutThree;
     private LinearLayout groupThirdPip;
+    private RadioGroup radioGroupThirdSource;
+    private RadioButton radioThirdApp;
+    private RadioButton radioThirdCast;
+    private TextView textThirdCastHint;
     private LinearLayout layoutThirdPipApp;
     private ImageView imgThirdPipIcon;
     private TextView textThirdPipPackage;
+    private LinearLayout layoutThirdPipSwitch;
     private Switch switchThirdPipMode;
 
     private LinearLayout layoutMapFloatCustomize;
@@ -150,9 +155,14 @@ public class SettingsSystemFragment extends Fragment {
         radioLayoutTwo = view.findViewById(R.id.radio_layout_two);
         radioLayoutThree = view.findViewById(R.id.radio_layout_three);
         groupThirdPip = view.findViewById(R.id.group_third_pip);
+        radioGroupThirdSource = view.findViewById(R.id.radio_group_third_source);
+        radioThirdApp = view.findViewById(R.id.radio_third_app);
+        radioThirdCast = view.findViewById(R.id.radio_third_cast);
+        textThirdCastHint = view.findViewById(R.id.text_third_cast_hint);
         layoutThirdPipApp = view.findViewById(R.id.layout_third_pip_app);
         imgThirdPipIcon = view.findViewById(R.id.img_third_pip_icon);
         textThirdPipPackage = view.findViewById(R.id.text_third_pip_package);
+        layoutThirdPipSwitch = view.findViewById(R.id.layout_third_pip_switch);
         switchThirdPipMode = view.findViewById(R.id.switch_third_pip_mode);
 
         layoutMapFloatCustomize = view.findViewById(R.id.layout_map_float_customize);
@@ -208,6 +218,14 @@ public class SettingsSystemFragment extends Fragment {
         if (switchThirdPipMode != null) {
             switchThirdPipMode.setChecked(DesktopCardSettings.isThirdPipMode(requireContext()));
         }
+        int thirdSource = DesktopCardSettings.getThirdColumnSource(requireContext());
+        if (radioThirdApp != null) {
+            radioThirdApp.setChecked(thirdSource == DesktopCardSettings.THIRD_SOURCE_APP);
+        }
+        if (radioThirdCast != null) {
+            radioThirdCast.setChecked(thirdSource == DesktopCardSettings.THIRD_SOURCE_CAST);
+        }
+        updateThirdSourceUi(thirdSource);
         updateLayoutModeUi(layoutMode);
         refreshThirdPipApp();
         refreshMapFloatCustomizeStatus();
@@ -245,6 +263,28 @@ public class SettingsSystemFragment extends Fragment {
         if (groupThirdPip != null) {
             groupThirdPip.setVisibility(layoutMode == DesktopCardSettings.LAYOUT_THREE_COLUMN
                     ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /**
+     * 第三栏内容切换：选「手机投屏」时隐藏应用选择与画中画开关，并显示投屏地址提示
+     */
+    private void updateThirdSourceUi(int source) {
+        boolean cast = source == DesktopCardSettings.THIRD_SOURCE_CAST;
+        if (layoutThirdPipApp != null) {
+            layoutThirdPipApp.setVisibility(cast ? View.GONE : View.VISIBLE);
+        }
+        if (layoutThirdPipSwitch != null) {
+            layoutThirdPipSwitch.setVisibility(cast ? View.GONE : View.VISIBLE);
+        }
+        if (textThirdCastHint != null) {
+            textThirdCastHint.setVisibility(cast ? View.VISIBLE : View.GONE);
+            if (cast) {
+                textThirdCastHint.setText("手机与车机连接同一热点后，在手机端投屏到 "
+                        + cn.youth996.ui.core.CastReceiverManager.getLocalIp() + ":"
+                        + cn.youth996.ui.core.CastReceiverManager.PORT
+                        + "（一期为自研协议，手机发送端将在后续版本提供）");
+            }
         }
     }
 
@@ -564,6 +604,23 @@ public class SettingsSystemFragment extends Fragment {
                 updateLayoutModeUi(mode);
                 if (DesktopCardSettings.getLayoutMode(requireContext()) != mode) {
                     DesktopCardSettings.setLayoutMode(requireContext(), mode);
+                    applyCardPipSettings();
+                }
+            });
+        }
+
+        if (radioGroupThirdSource != null) {
+            radioGroupThirdSource.setOnCheckedChangeListener((group, checkedId) -> {
+                if (getContext() == null) return;
+                if (checkedId != R.id.radio_third_app && checkedId != R.id.radio_third_cast) {
+                    return;
+                }
+                int source = checkedId == R.id.radio_third_cast
+                        ? DesktopCardSettings.THIRD_SOURCE_CAST
+                        : DesktopCardSettings.THIRD_SOURCE_APP;
+                updateThirdSourceUi(source);
+                if (DesktopCardSettings.getThirdColumnSource(requireContext()) != source) {
+                    DesktopCardSettings.setThirdColumnSource(requireContext(), source);
                     applyCardPipSettings();
                 }
             });

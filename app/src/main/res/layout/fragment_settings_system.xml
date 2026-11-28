@@ -431,13 +431,67 @@
                 android:layout_height="1dp"
                 android:background="@color/settings_divider" />
 
-            <!-- 三栏布局专属：第三栏画中画 -->
+            <!-- 三栏布局专属：第三栏画中画 / 手机投屏 -->
             <LinearLayout
                 android:id="@+id/group_third_pip"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="第三栏内容"
+                    android:textSize="15sp"
+                    android:fontFamily="sans-serif-medium"
+                    android:textColor="@color/dark_tech_text"
+                    android:paddingTop="12dp" />
+
+                <RadioGroup
+                    android:id="@+id/radio_group_third_source"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginTop="8dp">
+
+                    <RadioButton
+                        android:id="@+id/radio_third_app"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="应用画中画"
+                        android:textSize="14sp"
+                        android:textColor="@color/settings_tab_text"
+                        android:button="@null"
+                        android:background="@drawable/radio_button_selector_dark"
+                        android:gravity="center"
+                        android:padding="10dp"
+                        android:layout_marginEnd="8dp" />
+
+                    <RadioButton
+                        android:id="@+id/radio_third_cast"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="手机投屏"
+                        android:textSize="14sp"
+                        android:textColor="@color/settings_tab_text"
+                        android:button="@null"
+                        android:background="@drawable/radio_button_selector_dark"
+                        android:gravity="center"
+                        android:padding="10dp"
+                        android:layout_marginStart="8dp" />
+                </RadioGroup>
+
+                <TextView
+                    android:id="@+id/text_third_cast_hint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textSize="12sp"
+                    android:textColor="@color/dark_tech_text_secondary"
+                    android:visibility="gone" />
 
                 <LinearLayout
                     android:id="@+id/layout_third_pip_app"
@@ -494,6 +548,7 @@
                     android:background="@color/settings_divider" />
 
                 <LinearLayout
+                    android:id="@+id/layout_third_pip_switch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"

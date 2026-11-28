@@ -16,12 +16,18 @@ public final class DesktopCardSettings {
     /** 三栏布局：地图缩窄到左栏，中间栏显示第三栏应用 */
     public static final int LAYOUT_THREE_COLUMN = 1;
 
+    /** 第三栏内容：应用画中画 */
+    public static final int THIRD_SOURCE_APP = 0;
+    /** 第三栏内容：手机投屏 */
+    public static final int THIRD_SOURCE_CAST = 1;
+
     private static final String PREFS_NAME = "desktop_card_settings";
     private static final String KEY_MUSIC_PACKAGE = "music_package";
     private static final String KEY_MUSIC_PIP_MODE = "music_pip_mode";
     private static final String KEY_LAYOUT_MODE = "layout_mode";
     private static final String KEY_THIRD_PIP_PACKAGE = "third_pip_package";
     private static final String KEY_THIRD_PIP_MODE = "third_pip_mode";
+    private static final String KEY_THIRD_SOURCE = "third_column_source";
 
     private DesktopCardSettings() {
     }
@@ -114,5 +120,31 @@ public final class DesktopCardSettings {
                 .edit()
                 .putBoolean(KEY_THIRD_PIP_MODE, enabled)
                 .apply();
+    }
+
+    /**
+     * 第三栏内容来源：{@link #THIRD_SOURCE_APP} 或 {@link #THIRD_SOURCE_CAST}
+     */
+    public static int getThirdColumnSource(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getInt(KEY_THIRD_SOURCE, THIRD_SOURCE_APP);
+    }
+
+    /**
+     * 保存第三栏内容来源
+     */
+    public static void setThirdColumnSource(Context context, int source) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_THIRD_SOURCE, source)
+                .apply();
+    }
+
+    /**
+     * 三栏布局下第三栏是否为手机投屏
+     */
+    public static boolean isThirdCastMode(Context context) {
+        return getLayoutMode(context) == LAYOUT_THREE_COLUMN
+                && getThirdColumnSource(context) == THIRD_SOURCE_CAST;
     }
 }

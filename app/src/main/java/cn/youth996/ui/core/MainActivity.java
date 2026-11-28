@@ -321,7 +321,11 @@ public class MainActivity extends AppCompatActivity {
 
         // 第三栏画中画：仅三栏布局启用，占用中间栏
         String thirdPackage = DesktopCardSettings.getThirdPipPackage(this);
+        boolean castMode = threeColumn
+                && DesktopCardSettings.getThirdColumnSource(this)
+                == DesktopCardSettings.THIRD_SOURCE_CAST;
         boolean thirdReady = threeColumn
+                && !castMode
                 && DesktopCardSettings.isThirdPipMode(this)
                 && !thirdPackage.isEmpty()
                 && !thirdPackage.equals(getPackageName())
@@ -339,6 +343,21 @@ public class MainActivity extends AppCompatActivity {
         } else if (appliedThirdPipPackage != null) {
             pip.hide(appliedThirdPipPackage);
             appliedThirdPipPackage = null;
+        }
+
+        // 第三栏内容：手机投屏（与第三栏应用画中画互斥）
+        CastDisplayManager cast = CastDisplayManager.get();
+        if (castMode) {
+            int[] rect = getPipRect(THIRD_PIP_RECT);
+            cast.attach(this, desktopContainer, () -> {
+                // 用户点卡片关闭：回退为第三栏应用画中画
+                DesktopCardSettings.setThirdColumnSource(this,
+                        DesktopCardSettings.THIRD_SOURCE_APP);
+                applyCardPipWindows();
+            });
+            cast.show(rect[0], rect[1], rect[2], rect[3]);
+        } else {
+            cast.hide();
         }
 
         refreshFloatingMapButtonIcon();
@@ -2396,6 +2415,7 @@ public class MainActivity extends AppCompatActivity {
             wallpaperReceiver = null;
         }
         PipDisplayManager.get().releaseAll();
+        CastDisplayManager.get().hide();
         if (handler != null && timeUpdateRunnable != null) {
             handler.removeCallbacks(timeUpdateRunnable);
         }
