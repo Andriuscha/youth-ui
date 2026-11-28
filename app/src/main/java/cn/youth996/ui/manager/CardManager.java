@@ -48,6 +48,15 @@ public class CardManager {
     private List<AppInfo> frequentApps;
     private List<AppInfo> installedApps;
     private SharedPreferences prefs;
+
+    private int cardHeightPx;
+    private int cardPaddingPx;
+
+    public interface OnDoorLockClickListener {
+        void onDoorLockClick(boolean locked);
+    }
+
+    private OnDoorLockClickListener doorLockClickListener;
     
     private static final String PREFS_NAME = "frequent_apps_prefs";
     private static final String KEY_FREQUENT_APPS = "frequent_apps";
@@ -91,6 +100,8 @@ public class CardManager {
         int iconSizePx = (int) (iconSizeDp * density);
         int cardPaddingDp = Math.max(10, (int) (buttonSizeDp * 0.22f));
         int cardPaddingPx = (int) (cardPaddingDp * density);
+        this.cardHeightPx = targetCardHeightPx;
+        this.cardPaddingPx = cardPaddingPx;
         for (View card : new View[]{navigationCard, musicCard, vehicleControlCard,
                 tirePressureCard, frequentAppsCard}) {
             card.getLayoutParams().height = targetCardHeightPx;
@@ -294,16 +305,19 @@ public class CardManager {
         } catch (IOException e) {
             e.printStackTrace();
         }
+
+        // 车图稍微放大：占满卡片内高度，上限 78dp
+        float density = activity.getResources().getDisplayMetrics().density;
+        int innerHeight = Math.max(0, cardHeightPx - cardPaddingPx * 2);
+        int carSize = Math.min(innerHeight, (int) (78 * density));
+        carSize = Math.max((int) (52 * density), carSize);
+        LinearLayout.LayoutParams carParams =
+                (LinearLayout.LayoutParams) imgCar.getLayoutParams();
+        carParams.width = carSize;
+        carParams.height = carSize;
+        imgCar.setLayoutParams(carParams);
         
-        try {
-            InputStream is = activity.getAssets().open("webui/img/widget/car_lock2.png");
-            Bitmap bitmap = BitmapFactory.decodeStream(is);
-            imgLockUnlock.setImageBitmap(bitmap);
-            applyMonochromeTint(imgLockUnlock);
-            is.close();
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
+        setVehicleLockIcon(imgLockUnlock, false);
         
         try {
             InputStream is = activity.getAssets().open("webui/img/widget/control_trunck0.png");
@@ -316,28 +330,13 @@ public class CardManager {
         }
         
         btnLockUnlock.setOnClickListener(v -> {
-            try {
-                boolean isLocked = imgLockUnlock.getTag() != null && (boolean) imgLockUnlock.getTag();
-                
-                if (isLocked) {
-                    InputStream is = activity.getAssets().open("webui/img/widget/car_lock2.png");
-                    Bitmap bitmap = BitmapFactory.decodeStream(is);
-                    imgLockUnlock.setImageBitmap(bitmap);
-                    applyMonochromeTint(imgLockUnlock);
-                    is.close();
-                    Toast.makeText(activity, "车辆已解锁", Toast.LENGTH_SHORT).show();
-                } else {
-                    InputStream is = activity.getAssets().open("webui/img/widget/car_lock1.png");
-                    Bitmap bitmap = BitmapFactory.decodeStream(is);
-                    imgLockUnlock.setImageBitmap(bitmap);
-                    applyMonochromeTint(imgLockUnlock);
-                    is.close();
-                    Toast.makeText(activity, "车辆已上锁", Toast.LENGTH_SHORT).show();
-                }
-                
-                imgLockUnlock.setTag(!isLocked);
-            } catch (IOException e) {
-                e.printStackTrace();
+            boolean isLocked = Boolean.TRUE.equals(imgLockUnlock.getTag());
+            boolean targetLocked = !isLocked;
+            // 不先切换图标：由车机回读的真实状态决定，避免控制失败时误导用户
+            Toast.makeText(activity, targetLocked ? "正在尝试上锁…" : "正在尝试解锁…",
+                    Toast.LENGTH_SHORT).show();
+            if (doorLockClickListener != null) {
+                doorLockClickListener.onDoorLockClick(targetLocked);
             }
         });
         
@@ -367,8 +366,45 @@ public class CardManager {
             }
         });
         
-        imgLockUnlock.setTag(false);
         imgTrunk.setTag(false);
+    }
+
+    public void setOnDoorLockClickListener(OnDoorLockClickListener listener) {
+        this.doorLockClickListener = listener;
+    }
+
+    /**
+     * 更新车门锁状态：1=已上锁 0=已解锁 -1=未知
+     */
+    public void updateDoorLock(int lockState) {
+        if (vehicleControlCard == null) {
+            return;
+        }
+        ImageView imgLockUnlock = vehicleControlCard.findViewById(R.id.img_lock_unlock);
+        if (imgLockUnlock == null) {
+            return;
+        }
+        if (lockState < 0) {
+            imgLockUnlock.setAlpha(0.35f);
+            return;
+        }
+        imgLockUnlock.setAlpha(1f);
+        setVehicleLockIcon(imgLockUnlock, lockState == 1);
+    }
+
+    private void setVehicleLockIcon(ImageView imageView, boolean locked) {
+        try {
+            InputStream is = activity.getAssets().open(locked
+                    ? "webui/img/widget/car_lock1.png"
+                    : "webui/img/widget/car_lock2.png");
+            Bitmap bitmap = BitmapFactory.decodeStream(is);
+            imageView.setImageBitmap(bitmap);
+            applyMonochromeTint(imageView);
+            imageView.setTag(locked);
+            is.close();
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
     }
     
     private void setupTirePressureCard() {
@@ -389,15 +425,10 @@ public class CardManager {
         TextView textTireRl = tirePressureCard.findViewById(R.id.text_tire_rl);
         TextView textTireRr = tirePressureCard.findViewById(R.id.text_tire_rr);
 
-        textTireFl.setText("2.3");
-        textTireFr.setText("2.4");
-        textTireRl.setText("2.3");
-        textTireRr.setText("2.5");
-        
-        updateTirePressureColor(textTireFl, 2.3f);
-        updateTirePressureColor(textTireFr, 2.4f);
-        updateTirePressureColor(textTireRl, 2.3f);
-        updateTirePressureColor(textTireRr, 2.5f);
+        setTireValue(textTireFl, -1f);
+        setTireValue(textTireFr, -1f);
+        setTireValue(textTireRl, -1f);
+        setTireValue(textTireRr, -1f);
         
         tirePressureCard.setOnClickListener(v -> {
             Toast.makeText(activity, "打开胎压详情", Toast.LENGTH_SHORT).show();
@@ -720,16 +751,21 @@ public class CardManager {
             TextView textTireRl = tirePressureCard.findViewById(R.id.text_tire_rl);
             TextView textTireRr = tirePressureCard.findViewById(R.id.text_tire_rr);
 
-            textTireFl.setText(String.format("%.1f", fl));
-            textTireFr.setText(String.format("%.1f", fr));
-            textTireRl.setText(String.format("%.1f", rl));
-            textTireRr.setText(String.format("%.1f", rr));
-
-            updateTirePressureColor(textTireFl, fl);
-            updateTirePressureColor(textTireFr, fr);
-            updateTirePressureColor(textTireRl, rl);
-            updateTirePressureColor(textTireRr, rr);
+            setTireValue(textTireFl, fl);
+            setTireValue(textTireFr, fr);
+            setTireValue(textTireRl, rl);
+            setTireValue(textTireRr, rr);
         }
+    }
+
+    private void setTireValue(TextView textView, float pressure) {
+        if (pressure < 0) {
+            textView.setText("--");
+            textView.setTextColor(activity.getResources().getColor(R.color.dark_tech_text_secondary));
+            return;
+        }
+        textView.setText(String.format("%.1f", pressure));
+        updateTirePressureColor(textView, pressure);
     }
 
     /**

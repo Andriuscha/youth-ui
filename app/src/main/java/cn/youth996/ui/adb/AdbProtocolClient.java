@@ -430,7 +430,10 @@ public class AdbProtocolClient {
                 "android.permission.FORCE_STOP_PACKAGES",
                 "android.permission.KILL_BACKGROUND_PROCESSES",
                 "android.permission.GET_TASKS",
-                "android.permission.MEDIA_CONTENT_CONTROL"
+                "android.permission.MEDIA_CONTENT_CONTROL",
+                "android.permission.BYDAUTO_SETTING_COMMON",
+                "android.permission.BYDAUTO_TYRE_COMMON",
+                "android.permission.BYDAUTO_DOOR_LOCK_COMMON"
             };
 
             for (String permission : permissions) {

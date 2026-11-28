@@ -16,8 +16,9 @@ public class BatteryView extends View {
     private Paint textPaint;
     private RectF batteryRect;
     
-    private int batteryLevel = 85;
-    private int range = 120;
+    /** -1 表示车机暂未提供数据 */
+    private int batteryLevel = -1;
+    private int range = -1;
     private static final int BORDER_WIDTH = 3;
     
     public BatteryView(Context context) {
@@ -67,7 +68,7 @@ public class BatteryView extends View {
         int batteryLeft = 0;
         int batteryTop = (height - batteryHeight) / 2;
         
-        float fillPercent = batteryLevel / 100f;
+        float fillPercent = batteryLevel < 0 ? 0f : batteryLevel / 100f;
         int fillWidth = (int) ((batteryWidth - BORDER_WIDTH * 2) * fillPercent);
         
         batteryRect.set(batteryLeft, batteryTop, batteryLeft + batteryWidth, batteryTop + batteryHeight);
@@ -88,12 +89,13 @@ public class BatteryView extends View {
         RectF tipRect = new RectF(tipLeft, tipTop, tipLeft + tipWidth, tipTop + tipHeight);
         canvas.drawRoundRect(tipRect, 2, 2, borderPaint);
         
-        String rangeText = range + "km";
+        textPaint.setTextSize(28);
+        String rangeText = range < 0 ? "--km" : range + "km";
         float textX = batteryLeft + batteryWidth + tipWidth + 10;
         float textY = height / 2 + textPaint.getTextSize() / 3;
         canvas.drawText(rangeText, textX, textY, textPaint);
         
-        String percentText = batteryLevel + "%";
+        String percentText = batteryLevel < 0 ? "--%" : batteryLevel + "%";
         float percentTextSize = 18;
         textPaint.setTextSize(percentTextSize);
         float percentX = batteryLeft + (batteryWidth - textPaint.measureText(percentText)) / 2;
@@ -105,7 +107,7 @@ public class BatteryView extends View {
     }
     
     public void setBatteryLevel(int level) {
-        this.batteryLevel = Math.max(0, Math.min(100, level));
+        this.batteryLevel = level < 0 ? -1 : Math.max(0, Math.min(100, level));
         invalidate();
     }
     
@@ -114,7 +116,7 @@ public class BatteryView extends View {
     }
     
     public void setRange(int range) {
-        this.range = range;
+        this.range = range < 0 ? -1 : Math.max(0, range);
         invalidate();
     }
     

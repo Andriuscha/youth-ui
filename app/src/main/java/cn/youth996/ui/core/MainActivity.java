@@ -2,6 +2,8 @@ package cn.youth996.ui.core;
 
 import android.animation.ObjectAnimator;
 import android.app.ActivityManager;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -13,10 +15,15 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.GradientDrawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.provider.Settings;
+import android.telephony.TelephonyManager;
 import android.util.Log;
 import android.view.GestureDetector;
 import android.view.Gravity;
@@ -159,14 +166,17 @@ public class MainActivity extends AppCompatActivity {
     private ImageView imgMusicBlurBg;
     private ObjectAnimator discRotateAnimator;
     
-    // 档位状态 (0=P, 1=N, 2=D)
+    // 档位状态 (0=P, 1=R, 2=N, 3=D)
     private int currentGear = 0;
     
     // 状态栏图标状态
     private boolean isWifiOn = true;
     private boolean isBluetoothOn = true;
     private boolean is4gSignalOn = true;
-    private boolean isDrivingRecorderOn = true;
+    private boolean isDrivingRecorderOn = false;
+    private boolean isDrivingRecorderKnown = false;
+    // 用户点击锁车按钮后，短时间内保留手动显示的状态
+    private long doorLockOverrideUntil = 0L;
     
     // 壁纸相关
     private int currentWallpaperIndex = 0;
@@ -178,6 +188,11 @@ public class MainActivity extends AppCompatActivity {
     // ==================== 数据和处理器 ====================
     private Handler handler;
     private Runnable timeUpdateRunnable;
+
+    // 档位 / 续航状态轮询
+    private static final long VEHICLE_POLL_INTERVAL_MS = 1000L;
+    private boolean vehicleStatePolling = false;
+    private Runnable vehicleStatePollRunnable;
 
     // ==================== 应用数据管理 ====================
     private Set<String> pinnedApps = new HashSet<>();
@@ -768,6 +783,18 @@ public class MainActivity extends AppCompatActivity {
         if (cardContainer != null && cardScrollView != null) {
             cardManager = new CardManager(this, cardContainer, cardScrollView);
             cardManager.initializeCards();
+            cardManager.setOnDoorLockClickListener(locked -> {
+                doorLockOverrideUntil = System.currentTimeMillis() + 8000L;
+                AcCoreBridge.get().setDoorLock(this, locked, (success, message) -> {
+                    // 命令结束后按车机真实状态刷新，避免一直显示乐观状态
+                    doorLockOverrideUntil = 0L;
+                    Toast.makeText(this,
+                            success ? (locked ? "车门已上锁" : "车门已解锁")
+                                    : "车门控制失败：该车型不允许第三方上锁/解锁",
+                            Toast.LENGTH_SHORT).show();
+                    handler.postDelayed(this::refreshVehicleState, success ? 800 : 300);
+                });
+            });
         }
     }
 
@@ -818,11 +845,7 @@ public class MainActivity extends AppCompatActivity {
         textTimeOnly = findViewById(R.id.text_time_only);
         batteryView = findViewById(R.id.battery_view);
         
-        // 设置电池初始值
-        if (batteryView != null) {
-            batteryView.setBatteryLevel(85);
-            batteryView.setRange(120);
-        }
+        // 档位 / 续航由车机实时数据刷新（见 refreshVehicleState）
         
         // 从 assets 加载图片
         loadIconsFromAssets();
@@ -1691,10 +1714,77 @@ public class MainActivity extends AppCompatActivity {
      * 更新行车记录仪图标状态
      */
     private void updateDrivingRecorderIcon() {
-        if (isDrivingRecorderOn) {
-            loadUiIcon("webui/img/statusbar/statusbar_driving_recorder_1.png", imgDrivingRecorder);
-        } else {
-            loadUiIcon("webui/img/statusbar/statusbar_driving_recorder_0.png", imgDrivingRecorder);
+        if (imgDrivingRecorder == null) {
+            return;
+        }
+        loadUiIcon(isDrivingRecorderOn
+                ? "webui/img/statusbar/statusbar_driving_recorder_1.png"
+                : "webui/img/statusbar/statusbar_driving_recorder_0.png", imgDrivingRecorder);
+        imgDrivingRecorder.setAlpha(isDrivingRecorderKnown ? 1f : 0.25f);
+    }
+
+    /**
+     * 刷新 WiFi / 蓝牙 / 移动数据状态（直接读取系统状态，无需车机服务）
+     */
+    private void refreshSystemStatusIcons() {
+        try {
+            WifiManager wifiManager = (WifiManager) getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            isWifiOn = wifiManager != null && wifiManager.isWifiEnabled();
+        } catch (Exception e) {
+            Log.w(TAG, "读取WiFi状态失败: " + e.getMessage());
+        }
+        setStatusIconEnabled(imgWifi, isWifiOn);
+
+        boolean bluetoothOn = false;
+        try {
+            BluetoothManager bluetoothManager = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+            BluetoothAdapter adapter = bluetoothManager != null ? bluetoothManager.getAdapter() : null;
+            bluetoothOn = adapter != null && adapter.getState() == BluetoothAdapter.STATE_ON;
+        } catch (Exception e) {
+            // Android 12+ 未授予 BLUETOOTH_CONNECT 时退回系统设置读取
+            try {
+                bluetoothOn = Settings.Global.getInt(getContentResolver(), "bluetooth_on", 0) == 1;
+            } catch (Exception ignored) {
+            }
+        }
+        if (bluetoothOn != isBluetoothOn) {
+            isBluetoothOn = bluetoothOn;
+            updateBluetoothIcon();
+        }
+        if (imgBluetooth != null) {
+            imgBluetooth.setAlpha(isBluetoothOn ? 1f : 0.35f);
+        }
+
+        is4gSignalOn = isMobileDataConnected();
+        setStatusIconEnabled(img4gSignal, is4gSignalOn);
+    }
+
+    /**
+     * 移动数据是否已连接：默认网络为蜂窝网络即视为开启
+     */
+    private boolean isMobileDataConnected() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                Network network = cm.getActiveNetwork();
+                NetworkCapabilities capabilities = network != null
+                        ? cm.getNetworkCapabilities(network) : null;
+                if (capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                    return true;
+                }
+            }
+            TelephonyManager tm = (TelephonyManager) getSystemService(Context.TELEPHONY_SERVICE);
+            return tm != null && tm.getDataState() == TelephonyManager.DATA_CONNECTED;
+        } catch (Exception e) {
+            Log.w(TAG, "读取移动数据状态失败: " + e.getMessage());
+            return false;
+        }
+    }
+
+    private void setStatusIconEnabled(ImageView icon, boolean enabled) {
+        if (icon != null) {
+            icon.setAlpha(enabled ? 1f : 0.3f);
         }
     }
     
@@ -1943,59 +2033,14 @@ public class MainActivity extends AppCompatActivity {
             });
         }
         
-        // 档位显示区域 - 点击切换档位
+        // 档位显示区域 - 点击立即刷新一次车机状态
         View gearDisplay = findViewById(R.id.gear_display);
         if (gearDisplay != null) {
-            gearDisplay.setOnClickListener(v -> {
-                currentGear = (currentGear + 1) % 4;
-                updateGearDisplay();
-                String[] gears = {"P档", "R档", "N档", "D档"};
-                Toast.makeText(this, gears[currentGear], Toast.LENGTH_SHORT).show();
-            });
+            gearDisplay.setOnClickListener(v -> refreshVehicleState());
         }
         
-        // WiFi 图标 - 点击切换状态
-        if (imgWifi != null) {
-            imgWifi.setOnClickListener(v -> {
-                isWifiOn = !isWifiOn;
-                if (isWifiOn) {
-                    loadUiIcon("webui/img/statusbar/statusbar_wifi_4.png", imgWifi);
-                    Toast.makeText(this, "WiFi 已开启", Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(this, "WiFi 已关闭", Toast.LENGTH_SHORT).show();
-                }
-            });
-        }
-        
-        // 蓝牙图标 - 点击切换状态
-        if (imgBluetooth != null) {
-            imgBluetooth.setOnClickListener(v -> {
-                isBluetoothOn = !isBluetoothOn;
-                updateBluetoothIcon();
-                String message = isBluetoothOn ? "蓝牙已开启" : "蓝牙已关闭";
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-            });
-        }
-        
-        // 4G 信号图标 - 点击切换状态
-        if (img4gSignal != null) {
-            img4gSignal.setOnClickListener(v -> {
-                is4gSignalOn = !is4gSignalOn;
-                String message = is4gSignalOn ? "4G信号已开启" : "4G信号已关闭";
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-            });
-        }
-        
-        // 行车记录仪图标 - 点击切换状态
-        if (imgDrivingRecorder != null) {
-            imgDrivingRecorder.setOnClickListener(v -> {
-                isDrivingRecorderOn = !isDrivingRecorderOn;
-                updateDrivingRecorderIcon();
-                String message = isDrivingRecorderOn ? "行车记录仪已开启" : "行车记录仪已关闭";
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-            });
-        }
-        
+        // WiFi / 蓝牙 / 移动数据 / 行车记录仪为真实状态显示，不再通过点击模拟切换
+
         // 返回按钮
         View btnBack = findViewById(R.id.btn_back);
         if (btnBack != null) {
@@ -2236,6 +2281,120 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
+     * 启动档位 / 续航轮询
+     */
+    private void startVehicleStatePolling() {
+        if (handler == null || vehicleStatePolling) {
+            return;
+        }
+        if (vehicleStatePollRunnable == null) {
+            vehicleStatePollRunnable = new Runnable() {
+                @Override
+                public void run() {
+                    if (!vehicleStatePolling) {
+                        return;
+                    }
+                    refreshSystemStatusIcons();
+                    refreshVehicleState();
+                    if (handler != null) {
+                        handler.postDelayed(this, VEHICLE_POLL_INTERVAL_MS);
+                    }
+                }
+            };
+        }
+        vehicleStatePolling = true;
+        handler.post(vehicleStatePollRunnable);
+    }
+
+    private void stopVehicleStatePolling() {
+        vehicleStatePolling = false;
+        if (handler != null && vehicleStatePollRunnable != null) {
+            handler.removeCallbacks(vehicleStatePollRunnable);
+        }
+    }
+
+    /**
+     * 从车机读取档位 / 电量 / 续航（不可用时保持当前显示）
+     */
+    private void refreshVehicleState() {
+        AcCoreBridge.get().requestVehicleState(this, (success, state) -> {
+            if (success && state != null) {
+                applyVehicleState(state);
+            }
+        });
+    }
+
+    /**
+     * 把车机返回的档位 / 续航同步到左上角状态栏
+     */
+    private void applyVehicleState(AcCoreBridge.VehicleState state) {
+        int displayGear = mapCarGearToDisplay(state.gear);
+        if (displayGear >= 0 && displayGear != currentGear) {
+            currentGear = displayGear;
+            updateGearDisplay();
+        }
+        if (batteryView != null) {
+            // 纯电车用电池电量/续航；燃油车（或无电数据）退到油量/续航
+            if (state.elecPercent >= 0) {
+                batteryView.setBatteryLevel(state.elecPercent);
+            } else if (state.fuelPercent >= 0) {
+                batteryView.setBatteryLevel(state.fuelPercent);
+            }
+            if (state.elecRange >= 0) {
+                batteryView.setRange(state.elecRange);
+            } else if (state.fuelRange >= 0) {
+                batteryView.setRange(state.fuelRange);
+            }
+        }
+        // 行车记录仪状态（来自车机），变化时才重新加载图标
+        if (state.dvr >= 0) {
+            boolean recording = state.dvr != 0;
+            if (!isDrivingRecorderKnown || recording != isDrivingRecorderOn) {
+                isDrivingRecorderOn = recording;
+                isDrivingRecorderKnown = true;
+                updateDrivingRecorderIcon();
+            } else {
+                isDrivingRecorderKnown = true;
+            }
+        }
+        if (cardManager != null) {
+            // 胎压：车机返回 kPa，卡片按 bar 显示
+            if (state.tpFl >= 0 || state.tpFr >= 0 || state.tpRl >= 0 || state.tpRr >= 0) {
+                cardManager.updateTirePressure(
+                        state.tpFl >= 0 ? state.tpFl / 100f : -1f,
+                        state.tpFr >= 0 ? state.tpFr / 100f : -1f,
+                        state.tpRl >= 0 ? state.tpRl / 100f : -1f,
+                        state.tpRr >= 0 ? state.tpRr / 100f : -1f);
+            }
+            // 车门锁：用户刚点过按钮时保留手动显示，之后恢复真实状态
+            if (state.lock >= 0 && System.currentTimeMillis() >= doorLockOverrideUntil) {
+                cardManager.updateDoorLock(state.lock);
+            }
+        }
+    }
+
+    /**
+     * BYD 档位值 -> 桌面档位下标（0=P, 1=R, 2=N, 3=D）
+     * BYD：1=P 2=R 3=N 4=D 5=M 6=S
+     */
+    private int mapCarGearToDisplay(int gear) {
+        switch (gear) {
+            case 1:
+                return 0;
+            case 2:
+                return 1;
+            case 3:
+                return 2;
+            case 4:
+            case 5:
+            case 6:
+                return 3;
+            default:
+                return -1;
+        }
+    }
+
+    /**
      * 把车机返回的空调状态同步到本地字段与界面
      */
     private void applyAcState(AcCoreBridge.AcState state) {
@@ -2369,6 +2528,7 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         hideSystemUI();
         updateTimeDisplay();
+        startVehicleStatePolling();
         startNavMonitor();
         
         // 回到桌面时，如果用户开启了悬浮地图，自动恢复显示
@@ -2382,6 +2542,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        stopVehicleStatePolling();
         // 切换到其他应用时，自动隐藏悬浮地图（保留用户开启状态，回桌面会自动恢复）
         cn.youth996.ui.core.FloatingWindowManager.pauseAmapFloatMap(this);
     }
@@ -2445,6 +2606,7 @@ public class MainActivity extends AppCompatActivity {
         }
         PipDisplayManager.get().releaseAll();
         CastDisplayManager.get().hide();
+        stopVehicleStatePolling();
         if (handler != null && timeUpdateRunnable != null) {
             handler.removeCallbacks(timeUpdateRunnable);
         }

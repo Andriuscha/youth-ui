@@ -28,6 +28,7 @@ import java.util.Map;
  *
  * 协议（每行一条，端口 18928）：
  *   STATE                  -> STATE power=1 temp=26 wind=3 mode=0 cycle=0 front=0 rear=0
+ *   VEHICLE                -> VEHICLE gear=4 elec=85 elecRange=120 fuel=-1 fuelRange=-1 dvr=0 tpfl=230 tpfr=231 tprl=229 tprr=232 lock=1
  *   SET power 0|1          -> OK power=1
  *   SET temp 16..33        -> OK temp=24
  *   SET wind 0..7          -> OK wind=2
@@ -56,6 +57,26 @@ public final class AcCoreServer {
     private static Method managerGetInt;
     private static Method managerSetInt;
     private static boolean managerReady;
+
+    /** 档位设备 */
+    private static Object gearboxDevice;
+    private static Class<?> gearboxClass;
+
+    /** 能耗统计设备（电量、续航、油耗等） */
+    private static Object statisticDevice;
+    private static Class<?> statisticClass;
+
+    /** 仪表设备（行车记录仪状态） */
+    private static Object instrumentDevice;
+    private static Class<?> instrumentClass;
+
+    /** 系统设置设备（行车记录仪状态兜底） */
+    private static Object settingDevice;
+    private static Class<?> settingClass;
+
+    /** 胎压设备 */
+    private static Object tyreDevice;
+    private static Class<?> tyreClass;
 
     /** 运行时从 BYDAutoFeatureIds 读到的 特性名 -> ID */
     private static final Map<String, Integer> FEATURE_IDS = new HashMap<>();
@@ -134,6 +155,7 @@ public final class AcCoreServer {
         }
         initDevice(context);
         initManager(context);
+        initVehicleDevices(context);
         loadFeatureIds();
         Thread serverThread = new Thread(new Runnable() {
             @Override
@@ -200,6 +222,64 @@ public final class AcCoreServer {
             managerReady = false;
             autoManager = null;
             Log.w(TAG, "BYDAutoManager 不可用: " + e);
+        }
+    }
+
+    /**
+     * 初始化档位 / 能耗统计设备（参考千古桌面）
+     * 档位：android.hardware.bydauto.gearbox.BYDAutoGearboxDevice
+     * 能耗：android.hardware.bydauto.statistic.BYDAutoStatisticDevice
+     */
+    private static void initVehicleDevices(Context context) {
+        try {
+            gearboxClass = Class.forName("android.hardware.bydauto.gearbox.BYDAutoGearboxDevice");
+            gearboxDevice = getInstance(gearboxClass, context);
+            Log.i(TAG, "BYDAutoGearboxDevice 初始化"
+                    + (gearboxDevice != null ? "成功" : "失败"));
+        } catch (Throwable e) {
+            gearboxDevice = null;
+            gearboxClass = null;
+            Log.w(TAG, "BYDAutoGearboxDevice 不可用: " + e);
+        }
+        try {
+            statisticClass = Class.forName("android.hardware.bydauto.statistic.BYDAutoStatisticDevice");
+            statisticDevice = getInstance(statisticClass, context);
+            Log.i(TAG, "BYDAutoStatisticDevice 初始化"
+                    + (statisticDevice != null ? "成功" : "失败"));
+        } catch (Throwable e) {
+            statisticDevice = null;
+            statisticClass = null;
+            Log.w(TAG, "BYDAutoStatisticDevice 不可用: " + e);
+        }
+        try {
+            instrumentClass = Class.forName("android.hardware.bydauto.instrument.BYDAutoInstrumentDevice");
+            instrumentDevice = getInstance(instrumentClass, context);
+            Log.i(TAG, "BYDAutoInstrumentDevice 初始化"
+                    + (instrumentDevice != null ? "成功" : "失败"));
+        } catch (Throwable e) {
+            instrumentDevice = null;
+            instrumentClass = null;
+            Log.w(TAG, "BYDAutoInstrumentDevice 不可用: " + e);
+        }
+        try {
+            settingClass = Class.forName("android.hardware.bydauto.setting.BYDAutoSettingDevice");
+            settingDevice = getInstance(settingClass, context);
+            Log.i(TAG, "BYDAutoSettingDevice 初始化"
+                    + (settingDevice != null ? "成功" : "失败"));
+        } catch (Throwable e) {
+            settingDevice = null;
+            settingClass = null;
+            Log.w(TAG, "BYDAutoSettingDevice 不可用: " + e);
+        }
+        try {
+            tyreClass = Class.forName("android.hardware.bydauto.tyre.BYDAutoTyreDevice");
+            tyreDevice = getInstance(tyreClass, context);
+            Log.i(TAG, "BYDAutoTyreDevice 初始化"
+                    + (tyreDevice != null ? "成功" : "失败"));
+        } catch (Throwable e) {
+            tyreDevice = null;
+            tyreClass = null;
+            Log.w(TAG, "BYDAutoTyreDevice 不可用: " + e);
         }
     }
 
@@ -292,6 +372,11 @@ public final class AcCoreServer {
         if (command.isEmpty()) {
             return "ERR EMPTY";
         }
+        // 车辆状态查询会被 UI 周期性调用，避免刷屏只打 debug 日志
+        if ("VEHICLE".equalsIgnoreCase(command)) {
+            Log.d(TAG, "命令: " + command);
+            return vehicleLine();
+        }
         Log.i(TAG, "命令: " + command);
         if ("STATE".equalsIgnoreCase(command)) {
             return stateLine();
@@ -323,6 +408,190 @@ public final class AcCoreServer {
         builder.append(" front=").append(readState("frontDefrost"));
         builder.append(" rear=").append(readState("rearDefrost"));
         return builder.toString();
+    }
+
+    /**
+     * 车辆状态：档位 + 电量/续航 + 油量/续航
+     * 协议：VEHICLE gear=4 elec=85 elecRange=120 fuel=-1 fuelRange=-1 dvr=0
+     *        tpfl=230 tpfr=231 tprl=229 tprr=232 lock=1
+     *   gear: 1=P 2=R 3=N 4=D 5=M 6=S，-1 表示该车型未提供
+     *   dvr: 1=录像中 0=未录像 -1=不可用
+     *   tp*: 胎压 kPa，-1 不可用
+     *   lock: 1=已上锁 0=已解锁 -1=不可用
+     */
+    private static String vehicleLine() {
+        StringBuilder builder = new StringBuilder("VEHICLE");
+        builder.append(" gear=").append(readGear());
+        builder.append(" elec=").append(readStatisticPercent("getElecPercentageValue"));
+        builder.append(" elecRange=").append(readStatisticInt("getElecDrivingRangeValue"));
+        builder.append(" fuel=").append(readStatisticPercent("getFuelPercentageValue"));
+        builder.append(" fuelRange=").append(readStatisticInt("getFuelDrivingRangeValue"));
+        builder.append(" dvr=").append(readDrivingRecorder());
+        builder.append(" tpfl=").append(readTyrePressure(1));
+        builder.append(" tpfr=").append(readTyrePressure(2));
+        builder.append(" tprl=").append(readTyrePressure(3));
+        builder.append(" tprr=").append(readTyrePressure(4));
+        builder.append(" lock=").append(readDoorLock());
+        return builder.toString();
+    }
+
+    /**
+     * 胎压：getTyrePressureValue(area)，单位 kPa
+     * area：1=左前 2=右前 3=左后 4=右后
+     */
+    private static int readTyrePressure(int area) {
+        if (tyreClass == null || tyreDevice == null) {
+            return -1;
+        }
+        Method method = findMethod(tyreClass, new String[]{"getTyrePressureValue", "getTyrePressure"}, 1);
+        if (method == null) {
+            return -1;
+        }
+        try {
+            method.setAccessible(true);
+            Object result = method.invoke(tyreDevice, area);
+            if (!(result instanceof Number)) {
+                return -1;
+            }
+            int value = (int) Math.round(((Number) result).doubleValue());
+            // 0 或超出量程视为未采集到
+            return value > 0 && value <= 4094 ? value : -1;
+        } catch (Throwable e) {
+            Log.d(TAG, "读取胎压失败: " + e);
+            return -1;
+        }
+    }
+
+    /**
+     * 车门锁状态：1=已上锁 0=已解锁 -1=不可用
+     * 1) 门锁设备 1041 的各门锁状态（1=解锁 2=上锁）
+     * 2) 车身设备 1001 的整车锁类型兜底（1=解锁 2=上锁）
+     */
+    private static int readDoorLock() {
+        // 优先读 OTA 的左前门锁状态：1=解锁 2=上锁
+        int otaLock = readManagerInt(1032, 0x40700008);
+        if (otaLock == 1) {
+            return 0;
+        }
+        if (otaLock == 2) {
+            return 1;
+        }
+        int[] featureIds = {0x39400034, 0x39400036, 0x39400038, 0x3940003A};
+        boolean hasLocked = false;
+        boolean hasUnlocked = false;
+        for (int featureId : featureIds) {
+            int value = readManagerInt(1041, featureId);
+            if (value == 1) {
+                hasUnlocked = true;
+            } else if (value == 2) {
+                hasLocked = true;
+            }
+        }
+        if (hasLocked) {
+            return 1;
+        }
+        if (hasUnlocked) {
+            return 0;
+        }
+        int whole = readManagerInt(1001, 0x38400032);
+        if (whole == 1) {
+            return 0;
+        }
+        if (whole == 2) {
+            return 1;
+        }
+        return -1;
+    }
+
+    private static int readManagerInt(int deviceId, int featureId) {
+        if (autoManager == null || managerGetInt == null) {
+            return Integer.MIN_VALUE;
+        }
+        try {
+            managerGetInt.setAccessible(true);
+            Object result = managerGetInt.invoke(autoManager, deviceId, featureId);
+            return result instanceof Number ? ((Number) result).intValue() : Integer.MIN_VALUE;
+        } catch (Throwable e) {
+            Log.d(TAG, "读取特性失败: dev=" + deviceId + ", fid=0x"
+                    + Integer.toHexString(featureId) + ", " + e);
+            return Integer.MIN_VALUE;
+        }
+    }
+
+    /**
+     * 行车记录仪：优先仪表 getDrivingRecorder，其次设置设备
+     * 状态值 > 0 视为录像中
+     */
+    private static int readDrivingRecorder() {
+        int value = readInstrumentInt("getDrivingRecorder");
+        if (value == Integer.MIN_VALUE) {
+            value = readSettingInt("getDrivingRecorder");
+        }
+        if (value == Integer.MIN_VALUE) {
+            value = readSettingInt("getDrivingRecorderSwitchState");
+        }
+        if (value == Integer.MIN_VALUE) {
+            return -1;
+        }
+        return value > 0 ? 1 : 0;
+    }
+
+    private static int readInstrumentInt(String name) {
+        Object result = invokeNoArg(instrumentClass, instrumentDevice, new String[]{name});
+        return result instanceof Number ? ((Number) result).intValue() : Integer.MIN_VALUE;
+    }
+
+    private static int readSettingInt(String name) {
+        Object result = invokeNoArg(settingClass, settingDevice, new String[]{name});
+        return result instanceof Number ? ((Number) result).intValue() : Integer.MIN_VALUE;
+    }
+
+    /** 档位：BYDAutoGearboxDevice.getGearboxAutoModeType() */
+    private static int readGear() {
+        Object result = invokeNoArg(gearboxClass, gearboxDevice,
+                new String[]{"getGearboxAutoModeType", "getCurrentGear"});
+        return result instanceof Number ? ((Number) result).intValue() : -1;
+    }
+
+    private static int readStatisticInt(String name) {
+        Object result = invokeNoArg(statisticClass, statisticDevice, new String[]{name});
+        if (!(result instanceof Number)) {
+            return -1;
+        }
+        double value = ((Number) result).doubleValue();
+        if (Double.isNaN(value) || Double.isInfinite(value) || value < 0 || value > 9999) {
+            return -1;
+        }
+        return (int) Math.round(value);
+    }
+
+    private static int readStatisticPercent(String name) {
+        Object result = invokeNoArg(statisticClass, statisticDevice, new String[]{name});
+        if (!(result instanceof Number)) {
+            return -1;
+        }
+        double value = ((Number) result).doubleValue();
+        if (Double.isNaN(value) || Double.isInfinite(value) || value < 0 || value > 100) {
+            return -1;
+        }
+        return (int) Math.round(value);
+    }
+
+    private static Object invokeNoArg(Class<?> cls, Object device, String[] names) {
+        if (cls == null || device == null) {
+            return null;
+        }
+        Method method = findMethod(cls, names, 0);
+        if (method == null) {
+            return null;
+        }
+        try {
+            method.setAccessible(true);
+            return method.invoke(device);
+        } catch (Throwable e) {
+            Log.w(TAG, "读取失败: " + names[0] + ", " + e);
+            return null;
+        }
     }
 
     /** 优先 AcDevice 方法，其次 Manager 特性 ID */

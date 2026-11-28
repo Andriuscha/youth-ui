@@ -107,8 +107,76 @@ public final class AcCoreBridge {
         }
     }
 
+    /** 车辆状态快照：档位 / 电量 / 续航，-1 表示该车型未提供 */
+    public static final class VehicleState {
+        public int gear = -1;
+        public int elecPercent = -1;
+        public int elecRange = -1;
+        public int fuelPercent = -1;
+        public int fuelRange = -1;
+        /** 1=录像中 0=未录像 -1=不可用 */
+        public int dvr = -1;
+        /** 胎压 kPa，-1 不可用；顺序：左前、右前、左后、右后 */
+        public int tpFl = -1;
+        public int tpFr = -1;
+        public int tpRl = -1;
+        public int tpRr = -1;
+        /** 1=已上锁 0=已解锁 -1=不可用 */
+        public int lock = -1;
+
+        static VehicleState parse(String line) {
+            VehicleState state = new VehicleState();
+            String[] parts = line.split("\\s+");
+            for (int i = 1; i < parts.length; i++) {
+                int eq = parts[i].indexOf('=');
+                if (eq <= 0) {
+                    continue;
+                }
+                String key = parts[i].substring(0, eq);
+                int value;
+                try {
+                    value = Integer.parseInt(parts[i].substring(eq + 1));
+                } catch (NumberFormatException e) {
+                    continue;
+                }
+                if ("gear".equals(key)) {
+                    state.gear = value;
+                } else if ("elec".equals(key)) {
+                    state.elecPercent = value;
+                } else if ("elecRange".equals(key)) {
+                    state.elecRange = value;
+                } else if ("fuel".equals(key)) {
+                    state.fuelPercent = value;
+                } else if ("fuelRange".equals(key)) {
+                    state.fuelRange = value;
+                } else if ("dvr".equals(key)) {
+                    state.dvr = value;
+                } else if ("tpfl".equals(key)) {
+                    state.tpFl = value;
+                } else if ("tpfr".equals(key)) {
+                    state.tpFr = value;
+                } else if ("tprl".equals(key)) {
+                    state.tpRl = value;
+                } else if ("tprr".equals(key)) {
+                    state.tpRr = value;
+                } else if ("lock".equals(key)) {
+                    state.lock = value;
+                }
+            }
+            return state;
+        }
+    }
+
+    public interface VehicleStateCallback {
+        void onResult(boolean success, VehicleState state);
+    }
+
     public interface StateCallback {
         void onResult(boolean success, String message, AcState state);
+    }
+
+    public interface SimpleCommandCallback {
+        void onResult(boolean success, String message);
     }
 
     public interface CommandCallback {
@@ -177,6 +245,42 @@ public final class AcCoreBridge {
                     callback.onResult(false, describeError(result), null);
                 }
             });
+        });
+    }
+
+    /**
+     * 读取车辆状态（档位、电量、续航）。
+     * 核心服务不可用（未开 ADB / 非特权 / 车型不支持）时回调失败，UI 保持当前显示。
+     */
+    public void requestVehicleState(Context context, VehicleStateCallback callback) {
+        final Context appContext = context.getApplicationContext();
+        io.execute(() -> {
+            String response = null;
+            if (!transportSkipped()) {
+                try {
+                    ensureStartedSync(appContext);
+                    response = requestWithRetry("VEHICLE");
+                } catch (Exception e) {
+                    Log.e(TAG, "读取车辆状态失败: " + e.getMessage());
+                }
+            }
+            final String result = response;
+            final VehicleState parsed = result != null && result.startsWith("VEHICLE")
+                    ? VehicleState.parse(result) : null;
+            main.post(() -> callback.onResult(parsed != null, parsed));
+        });
+    }
+
+    /**
+     * 中控门锁控制：locked=true 上锁，false 解锁。
+     * 下发后由上层重新读取 VEHICLE 状态确认结果。
+     */
+    public void setDoorLock(Context context, boolean locked, SimpleCommandCallback callback) {
+        final Context appContext = context.getApplicationContext();
+        io.execute(() -> {
+            int ret = CarSdkHelper.setDoorLock(appContext, locked);
+            final boolean success = ret == 0;
+            main.post(() -> callback.onResult(success, "ret=" + ret));
         });
     }
 
