@@ -340,8 +340,28 @@ public final class AcCoreBridge {
 
             if (success) {
                 AcState next = parsed != null ? parsed : mergeState(lastState, key, value);
+                // 车机状态回读有延迟：命令成功后再重读确认，避免界面停留在旧状态
+                if (!matches(next, key, value)) {
+                    for (int i = 0; i < 2 && !matches(next, key, value); i++) {
+                        try {
+                            Thread.sleep(600);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                        String retryLine = requestWithRetry("STATE");
+                        if (retryLine != null && retryLine.startsWith("STATE")) {
+                            next = AcState.parse(retryLine);
+                        }
+                    }
+                    if (!matches(next, key, value)) {
+                        // 回读仍滞后时先按命令值显示，后续读取再校正
+                        next = mergeState(next, key, value);
+                    }
+                }
+                final AcState finalNext = next;
                 lastState = next;
-                main.post(() -> callback.onResult(true, null, next));
+                main.post(() -> callback.onResult(true, null, finalNext));
                 return;
             }
 
@@ -366,6 +386,31 @@ public final class AcCoreBridge {
     }
 
     /** 语音兜底场景下按指令类型更新本地状态 */
+    /** 判断回读状态是否已经反映刚下发的命令 */
+    private static boolean matches(AcState state, String key, int value) {
+        if (state == null) {
+            return false;
+        }
+        switch (key) {
+            case "power":
+                return state.power == value;
+            case "temp":
+                return state.temp == value;
+            case "wind":
+                return state.wind == value;
+            case "mode":
+                return state.mode == value;
+            case "cycle":
+                return state.cycle == value;
+            case "frontDefrost":
+                return state.frontDefrost == value;
+            case "rearDefrost":
+                return state.rearDefrost == value;
+            default:
+                return true;
+        }
+    }
+
     private static AcState mergeState(AcState current, String key, int value) {
         AcState next = current != null ? current.copy() : new AcState();
         switch (key) {

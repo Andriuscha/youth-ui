@@ -156,7 +156,7 @@ public class MainActivity extends AppCompatActivity {
     // 除霜和风向状态
     private boolean isFrontDefrostOn = false;
     private boolean isRearDefrostOn = false;
-    private int airDirection = 0; // 0:面部 1:胸部 2:脚部 3:全部
+    private int airDirection = 0; // BYD 风向 1-7：1=吹脸 2=脸+脚 3=吹脚 4=脚+玻璃 5=吹玻璃 6=脸+脚+玻璃 7=脸+玻璃
     private int windLevel = 0; // 风速档位 0-7，0 为关闭
 
     // 音乐大卡片（黑胶唱片风格，参考叁迪UI）
@@ -1686,8 +1686,9 @@ public class MainActivity extends AppCompatActivity {
      * 风向状态: 0-7 对应 ac_bar_wind_mode_0 到 ac_bar_wind_mode_7
      */
     private void updateAirDirectionIcon() {
+        // 风向图标用颜色区分出风区域（蓝=出风、灰=不出风），不能再套单色染色
         String assetPath = String.format("webui/img/navbar/ac_bar_wind_mode_%d.png", airDirection);
-        loadUiIcon(assetPath, imgAirDirection);
+        loadImageFromAssets(assetPath, imgAirDirection);
     }
     
     /**
@@ -2133,11 +2134,14 @@ public class MainActivity extends AppCompatActivity {
                     sendAcCommand("rearDefrost", isRearDefrostOn ? 0 : 1));
         }
 
-        // 空调吹风角度调节
+        // 空调吹风角度调节（BYD 有效风向为 1-7：1=吹脸 2=脸+脚 3=吹脚 4=脚+玻璃
+        // 5=吹玻璃 6=脸+脚+玻璃 7=脸+玻璃；0 为无效值，不能循环进去）
         View btnAirDirection = findViewById(R.id.btn_air_direction);
         if (btnAirDirection != null) {
-            btnAirDirection.setOnClickListener(v ->
-                    sendAcCommand("mode", (airDirection + 1) % 8));
+            btnAirDirection.setOnClickListener(v -> {
+                int next = airDirection >= 1 && airDirection < 7 ? airDirection + 1 : 1;
+                sendAcCommand("mode", next);
+            });
         }
 
         // 空调风速调节（左减右加）
@@ -2441,9 +2445,16 @@ public class MainActivity extends AppCompatActivity {
      * 下发空调命令到车机，成功后按回读状态刷新界面
      */
     private void sendAcCommand(String key, int value) {
+        // 电源开关先本地反馈，车机回读有延迟时也不会出现"点了没反应"
+        if ("power".equals(key)) {
+            isAcOn = value != 0;
+            updateAcTempDisplay();
+        }
         AcCoreBridge.get().setValue(this, key, value, (success, message, state) -> {
             if (!success) {
                 Toast.makeText(this, "空调控制失败：" + message, Toast.LENGTH_SHORT).show();
+                // 失败时回读真实状态，撤销本地乐观切换
+                refreshAcStateFromCar();
                 return;
             }
             if (state != null) {
