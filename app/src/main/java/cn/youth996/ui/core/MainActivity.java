@@ -205,6 +205,8 @@ public class MainActivity extends AppCompatActivity {
         initViews();
         // 绑定多画中画管理器（画中画浮层挂在桌面根容器上）
         PipDisplayManager.get().attach(this, desktopContainer);
+        // 地图/音乐画中画被拖动或缩放后，把当前大小与位置记录为默认值
+        PipDisplayManager.get().setBoundsChangeListener(this::savePipBoundsAsDefault);
         // 应用抽屉长按“画中画”进入时，可能冷启动直接携带包名
         String pipPackage = getIntent().getStringExtra(PipDisplayManager.EXTRA_PIP_PACKAGE);
         if (pipPackage != null) {
@@ -364,6 +366,33 @@ public class MainActivity extends AppCompatActivity {
 
         // 音乐卡片位置/尺寸自定义（在非音乐画中画模式下生效）
         applyMusicCardCustomize();
+    }
+
+    /**
+     * 画中画窗口拖动/缩放结束后，把当前大小与位置记录为默认值
+     *
+     * 地图/音乐画中画各自保存到现有的画中画自定义设置中，
+     * 下次应用布局时直接按记录的位置与尺寸显示。
+     */
+    private void savePipBoundsAsDefault(String packageName, int x, int y, int width, int height) {
+        if (packageName == null || width <= 0 || height <= 0) {
+            return;
+        }
+        float density = getResources().getDisplayMetrics().density;
+        FloatingWindowManager.MapCustomize value = new FloatingWindowManager.MapCustomize(
+                true,
+                Math.round(y / density),
+                Math.round(x / density),
+                Math.round(width / density),
+                Math.round(height / density),
+                16);
+        if (packageName.equals(getMapPackage())) {
+            FloatingWindowManager.setMapPipCustomize(this, value);
+            Log.i(TAG, "[PipBounds] 已记录地图画中画默认位置: " + x + "," + y + " " + width + "x" + height);
+        } else if (packageName.equals(DesktopCardSettings.getMusicPackage(this))) {
+            FloatingWindowManager.setMusicPipCustomize(this, value);
+            Log.i(TAG, "[PipBounds] 已记录音乐画中画默认位置: " + x + "," + y + " " + width + "x" + height);
+        }
     }
 
     /**

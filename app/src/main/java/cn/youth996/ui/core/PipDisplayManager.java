@@ -64,6 +64,11 @@ public final class PipDisplayManager {
     /** 外部通过 Intent 请求打开画中画时携带的包名 */
     public static final String EXTRA_PIP_PACKAGE = "extra_pip_package";
 
+    /** 画中画窗口拖动/缩放结束回调，用于把当前大小与位置记录为默认值 */
+    public interface BoundsChangeListener {
+        void onBoundsChanged(String packageName, int x, int y, int width, int height);
+    }
+
     /** 虚拟屏标志：注册为 presentation 屏即可承载应用窗口 */
     private static final int VIRTUAL_DISPLAY_FLAGS = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION;
 
@@ -96,6 +101,7 @@ public final class PipDisplayManager {
     private boolean layerOwned;
     private Context appContext;
     private boolean touchServerReady;
+    private BoundsChangeListener boundsChangeListener;
 
     private PipDisplayManager() {
     }
@@ -125,6 +131,21 @@ public final class PipDisplayManager {
     public boolean isShowing(String packageName) {
         Session session = sessions.get(packageName);
         return session != null && session.card != null;
+    }
+
+    /**
+     * 设置窗口拖动/缩放结束回调
+     */
+    public void setBoundsChangeListener(BoundsChangeListener listener) {
+        this.boundsChangeListener = listener;
+    }
+
+    private void notifyBoundsChanged(Session session) {
+        BoundsChangeListener listener = boundsChangeListener;
+        if (listener != null) {
+            listener.onBoundsChanged(session.packageName,
+                    session.x, session.y, session.width, session.height);
+        }
     }
 
     /**
@@ -260,6 +281,7 @@ public final class PipDisplayManager {
             runShell(KILL_TOUCH_SERVER_CMD, null);
         }
         touchServerReady = false;
+        boundsChangeListener = null;
         if (layer != null && layerOwned && layer.getParent() instanceof ViewGroup) {
             ((ViewGroup) layer.getParent()).removeView(layer);
         }
@@ -484,6 +506,7 @@ public final class PipDisplayManager {
                     case MotionEvent.ACTION_CANCEL:
                         session.x = params.leftMargin;
                         session.y = params.topMargin;
+                        notifyBoundsChanged(session);
                         return true;
                     default:
                         return false;
@@ -539,6 +562,7 @@ public final class PipDisplayManager {
                         session.width = params.width;
                         session.height = params.height;
                         resizeDisplay(session);
+                        notifyBoundsChanged(session);
                         return true;
                     default:
                         return false;
