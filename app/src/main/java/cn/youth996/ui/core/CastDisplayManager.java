@@ -6,9 +6,11 @@ import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
 import android.util.Log;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -24,6 +26,10 @@ import cn.youth996.ui.service.CastReceiverService;
 public final class CastDisplayManager {
 
     private static final String TAG = "CastDisplayManager";
+
+    /** 拖动调整尺寸时的最小宽高（dp） */
+    private static final int MIN_WIDTH_DP = 220;
+    private static final int MIN_HEIGHT_DP = 160;
 
     /** 卡片关闭回调（用户在卡片上点 ✕） */
     public interface OnCloseListener {
@@ -45,6 +51,9 @@ public final class CastDisplayManager {
     private OnCloseListener closeListener;
 
     private View card;
+    private View headerView;
+    private View exitFullscreenView;
+    private View resizeView;
     private TextureView textureView;
     private TextView statusText;
     private TextView hintTitle;
@@ -54,6 +63,9 @@ public final class CastDisplayManager {
     private int height;
     private int videoWidth = 1280;
     private int videoHeight = 720;
+    /** 非全屏时的卡片位置与尺寸，用于退出全屏还原 */
+    private final int[] normalRect = new int[4];
+    private boolean fullscreen;
 
     private final CastReceiverManager.Listener stateListener = (state, info) -> {
         if (card == null) {
@@ -112,20 +124,51 @@ public final class CastDisplayManager {
             Log.w(TAG, "投屏卡片容器未绑定");
             return;
         }
-        width = w;
-        height = h;
+        // 若用户拖动调整过尺寸，优先沿用自定义尺寸（并限制在容器内）
+        int targetW = w;
+        int targetH = h;
+        int customW = DesktopCardSettings.getCastCardWidth(host);
+        int customH = DesktopCardSettings.getCastCardHeight(host);
+        if (customW > 0 && customH > 0) {
+            int maxW = layer.getWidth() > 0
+                    ? Math.max(dp(MIN_WIDTH_DP), layer.getWidth() - x) : customW;
+            int maxH = layer.getHeight() > 0
+                    ? Math.max(dp(MIN_HEIGHT_DP), layer.getHeight() - y) : customH;
+            targetW = Math.min(customW, maxW);
+            targetH = Math.min(customH, maxH);
+        }
+        // 若用户拖动调整过位置，优先沿用自定义位置
+        int targetX = x;
+        int targetY = y;
+        int customX = DesktopCardSettings.getCastCardX(host);
+        int customY = DesktopCardSettings.getCastCardY(host);
+        if (customX >= 0 && customY >= 0) {
+            int maxLeft = layer.getWidth() > 0
+                    ? Math.max(0, layer.getWidth() - targetW) : customX;
+            int maxTop = layer.getHeight() > 0
+                    ? Math.max(0, layer.getHeight() - targetH) : customY;
+            targetX = clamp(customX, 0, maxLeft);
+            targetY = clamp(customY, 0, maxTop);
+        }
+        normalRect[0] = targetX;
+        normalRect[1] = targetY;
+        normalRect[2] = targetW;
+        normalRect[3] = targetH;
+        width = targetW;
+        height = targetH;
         if (card == null) {
             card = LayoutInflater.from(host).inflate(R.layout.layout_cast_card, layer, false);
-            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(w, h);
-            params.leftMargin = x;
-            params.topMargin = y;
-            layer.addView(card, params);
+            layer.addView(card, new FrameLayout.LayoutParams(targetW, targetH));
             layer.bringChildToFront(card);
             // 消费卡片区域的触摸，避免点击穿透到下层导航卡片（否则会弹出“打开导航应用”）
             card.setClickable(true);
             card.setFocusable(true);
 
+            headerView = card.findViewById(R.id.cast_card_header);
+            exitFullscreenView = card.findViewById(R.id.cast_card_fullscreen_exit);
+            resizeView = card.findViewById(R.id.cast_card_resize);
             View close = card.findViewById(R.id.cast_card_close);
+            View fullscreenBtn = card.findViewById(R.id.cast_card_fullscreen);
             statusText = card.findViewById(R.id.cast_card_status);
             hintTitle = card.findViewById(R.id.cast_card_hint_title);
             hintDesc = card.findViewById(R.id.cast_card_hint_desc);
@@ -146,6 +189,10 @@ public final class CastDisplayManager {
                     hide();
                 }
             });
+            fullscreenBtn.setOnClickListener(v -> setFullscreen(true));
+            exitFullscreenView.setOnClickListener(v -> setFullscreen(false));
+            setupResize();
+            setupDrag();
             textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
                 @Override
                 public void onSurfaceTextureAvailable(SurfaceTexture surfaceTexture, int w1, int h1) {
@@ -173,15 +220,187 @@ public final class CastDisplayManager {
             if (textureView.getSurfaceTexture() != null) {
                 attachSurface(textureView.getSurfaceTexture());
             }
-        } else {
-            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) card.getLayoutParams();
-            params.width = w;
-            params.height = h;
-            params.leftMargin = x;
-            params.topMargin = y;
-            card.setLayoutParams(params);
-            card.setVisibility(View.VISIBLE);
         }
+        card.setVisibility(View.VISIBLE);
+        applyCardLayout();
+    }
+
+    /**
+     * 按当前全屏状态摆放卡片：全屏铺满整个桌面容器，否则恢复到第三栏矩形
+     */
+    private void applyCardLayout() {
+        if (card == null || layer == null) {
+            return;
+        }
+        ViewGroup.LayoutParams raw = card.getLayoutParams();
+        if (!(raw instanceof FrameLayout.LayoutParams)) {
+            return;
+        }
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) raw;
+        if (fullscreen) {
+            params.width = layer.getWidth() > 0
+                    ? layer.getWidth() : ViewGroup.LayoutParams.MATCH_PARENT;
+            params.height = layer.getHeight() > 0
+                    ? layer.getHeight() : ViewGroup.LayoutParams.MATCH_PARENT;
+            params.leftMargin = 0;
+            params.topMargin = 0;
+        } else {
+            params.width = normalRect[2];
+            params.height = normalRect[3];
+            params.leftMargin = normalRect[0];
+            params.topMargin = normalRect[1];
+        }
+        card.setLayoutParams(params);
+        layer.bringChildToFront(card);
+    }
+
+    /**
+     * 切换全屏：隐藏标题栏与状态提示条，只保留画面和右上角“退出全屏”按钮
+     */
+    private void setFullscreen(boolean on) {
+        if (fullscreen == on || card == null) {
+            return;
+        }
+        fullscreen = on;
+        if (headerView != null) {
+            headerView.setVisibility(on ? View.GONE : View.VISIBLE);
+        }
+        if (exitFullscreenView != null) {
+            exitFullscreenView.setVisibility(on ? View.VISIBLE : View.GONE);
+        }
+        if (resizeView != null) {
+            resizeView.setVisibility(on ? View.GONE : View.VISIBLE);
+        }
+        applyCardLayout();
+        applyAspect();
+        Log.i(TAG, on ? "投屏已切换全屏" : "投屏已退出全屏");
+    }
+
+    /**
+     * 按住标题栏拖动卡片位置（与画中画地图一致），松手后记住位置
+     */
+    private void setupDrag() {
+        if (headerView == null) {
+            return;
+        }
+        headerView.setOnTouchListener(new View.OnTouchListener() {
+            private float downRawX;
+            private float downRawY;
+            private int startLeft;
+            private int startTop;
+
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                if (card == null || fullscreen || layer == null) {
+                    return false;
+                }
+                FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) card.getLayoutParams();
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downRawX = event.getRawX();
+                        downRawY = event.getRawY();
+                        startLeft = params.leftMargin;
+                        startTop = params.topMargin;
+                        layer.bringChildToFront(card);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        int maxLeft = Math.max(0, layer.getWidth() - params.width);
+                        int maxTop = Math.max(0, layer.getHeight() - params.height);
+                        params.leftMargin = clamp(
+                                startLeft + (int) (event.getRawX() - downRawX), 0, maxLeft);
+                        params.topMargin = clamp(
+                                startTop + (int) (event.getRawY() - downRawY), 0, maxTop);
+                        card.setLayoutParams(params);
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        normalRect[0] = params.leftMargin;
+                        normalRect[1] = params.topMargin;
+                        if (host != null) {
+                            DesktopCardSettings.setCastCardPosition(
+                                    host, params.leftMargin, params.topMargin);
+                        }
+                        Log.i(TAG, "投屏卡片位置已调整: " + params.leftMargin + "," + params.topMargin);
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
+    /**
+     * 右下角手柄拖拽缩放卡片（与画中画地图一致），松手后记住尺寸
+     */
+    private void setupResize() {
+        if (resizeView == null) {
+            return;
+        }
+        resizeView.setOnTouchListener(new View.OnTouchListener() {
+            private float downRawX;
+            private float downRawY;
+            private int startWidth;
+            private int startHeight;
+
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                if (card == null || fullscreen || layer == null) {
+                    return false;
+                }
+                FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) card.getLayoutParams();
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downRawX = event.getRawX();
+                        downRawY = event.getRawY();
+                        startWidth = params.width;
+                        startHeight = params.height;
+                        layer.bringChildToFront(card);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        int maxWidth = Math.max(dp(MIN_WIDTH_DP),
+                                layer.getWidth() - params.leftMargin);
+                        int maxHeight = Math.max(dp(MIN_HEIGHT_DP),
+                                layer.getHeight() - params.topMargin);
+                        params.width = clamp(
+                                startWidth + (int) (event.getRawX() - downRawX),
+                                dp(MIN_WIDTH_DP), maxWidth);
+                        params.height = clamp(
+                                startHeight + (int) (event.getRawY() - downRawY),
+                                dp(MIN_HEIGHT_DP), maxHeight);
+                        card.setLayoutParams(params);
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        normalRect[2] = params.width;
+                        normalRect[3] = params.height;
+                        width = params.width;
+                        height = params.height;
+                        if (host != null) {
+                            DesktopCardSettings.setCastCardSize(host, params.width, params.height);
+                        }
+                        applyAspect();
+                        Log.i(TAG, "投屏卡片尺寸已调整: " + params.width + "x" + params.height);
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
+    private int dp(int value) {
+        float density = host == null
+                ? 1f : host.getResources().getDisplayMetrics().density;
+        return (int) (value * density + 0.5f);
+    }
+
+    private static int clamp(int value, int min, int max) {
+        if (value < min) {
+            return min;
+        }
+        return Math.min(value, max);
     }
 
     /**
@@ -193,10 +412,14 @@ public final class CastDisplayManager {
             layer.removeView(card);
         }
         card = null;
+        headerView = null;
+        exitFullscreenView = null;
+        resizeView = null;
         textureView = null;
         statusText = null;
         hintTitle = null;
         hintDesc = null;
+        fullscreen = false;
         if (appContext != null) {
             CastReceiverService.stop(appContext);
         }
@@ -253,7 +476,8 @@ public final class CastDisplayManager {
     }
 
     /**
-     * 按视频宽高比缩放画面，居中留黑边，避免拉伸
+     * 按视频宽高比缩放画面：
+     * 卡片模式等比缩放居中（可能留黑边）；全屏模式裁切放大铺满，不留黑边
      */
     private void applyAspect() {
         if (textureView == null) {
@@ -264,7 +488,9 @@ public final class CastDisplayManager {
         if (viewWidth <= 0 || viewHeight <= 0 || videoWidth <= 0 || videoHeight <= 0) {
             return;
         }
-        float scale = Math.min(viewWidth / (float) videoWidth, viewHeight / (float) videoHeight);
+        float scaleX = viewWidth / (float) videoWidth;
+        float scaleY = viewHeight / (float) videoHeight;
+        float scale = fullscreen ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY);
         Matrix matrix = new Matrix();
         matrix.setScale(scale * videoWidth / viewWidth, scale * videoHeight / viewHeight,
                 viewWidth / 2f, viewHeight / 2f);

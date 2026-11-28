@@ -41,6 +41,19 @@
             android:textColor="@color/pip_text_secondary_night" />
 
         <TextView
+            android:id="@+id/cast_card_fullscreen"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:gravity="center"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:text="全屏"
+            android:textSize="11sp"
+            android:textColor="@color/pip_text_secondary_night"
+            android:clickable="true"
+            android:focusable="true" />
+
+        <TextView
             android:id="@+id/cast_card_close"
             android:layout_width="32dp"
             android:layout_height="32dp"
@@ -62,6 +75,32 @@
             android:id="@+id/cast_card_texture"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
+
+        <TextView
+            android:id="@+id/cast_card_fullscreen_exit"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_margin="12dp"
+            android:background="@drawable/pip_card_background"
+            android:paddingStart="14dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="8dp"
+            android:text="退出全屏"
+            android:textSize="12sp"
+            android:textColor="@color/dark_tech_text"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/cast_card_resize"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="bottom|end"
+            android:padding="4dp"
+            android:src="@drawable/pip_resize_grip" />
 
         <LinearLayout
             android:id="@+id/cast_card_hint"

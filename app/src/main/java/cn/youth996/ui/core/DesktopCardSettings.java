@@ -28,6 +28,10 @@ public final class DesktopCardSettings {
     private static final String KEY_THIRD_PIP_PACKAGE = "third_pip_package";
     private static final String KEY_THIRD_PIP_MODE = "third_pip_mode";
     private static final String KEY_THIRD_SOURCE = "third_column_source";
+    private static final String KEY_CAST_WIDTH = "cast_card_width";
+    private static final String KEY_CAST_HEIGHT = "cast_card_height";
+    private static final String KEY_CAST_X = "cast_card_x";
+    private static final String KEY_CAST_Y = "cast_card_y";
 
     private DesktopCardSettings() {
     }
@@ -146,5 +150,59 @@ public final class DesktopCardSettings {
     public static boolean isThirdCastMode(Context context) {
         return getLayoutMode(context) == LAYOUT_THREE_COLUMN
                 && getThirdColumnSource(context) == THIRD_SOURCE_CAST;
+    }
+
+    /**
+     * 投屏卡片用户自定义宽度（像素），0 表示未自定义
+     */
+    public static int getCastCardWidth(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getInt(KEY_CAST_WIDTH, 0);
+    }
+
+    /**
+     * 投屏卡片用户自定义高度（像素），0 表示未自定义
+     */
+    public static int getCastCardHeight(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getInt(KEY_CAST_HEIGHT, 0);
+    }
+
+    /**
+     * 保存用户拖动调整后的投屏卡片尺寸
+     */
+    public static void setCastCardSize(Context context, int width, int height) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_CAST_WIDTH, width)
+                .putInt(KEY_CAST_HEIGHT, height)
+                .apply();
+    }
+
+    /**
+     * 投屏卡片用户自定义 left 位置（像素），-1 表示未自定义
+     */
+    public static int getCastCardX(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getInt(KEY_CAST_X, -1);
+    }
+
+    /**
+     * 投屏卡片用户自定义 top 位置（像素），-1 表示未自定义
+     */
+    public static int getCastCardY(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getInt(KEY_CAST_Y, -1);
+    }
+
+    /**
+     * 保存用户拖动调整后的投屏卡片位置
+     */
+    public static void setCastCardPosition(Context context, int x, int y) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_CAST_X, x)
+                .putInt(KEY_CAST_Y, y)
+                .apply();
     }
 }

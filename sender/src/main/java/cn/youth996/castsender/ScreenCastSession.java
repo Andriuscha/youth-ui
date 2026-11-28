@@ -1,11 +1,13 @@
 package cn.youth996.castsender;
 
+import android.content.res.Resources;
 import android.hardware.display.VirtualDisplay;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
 import android.media.projection.MediaProjection;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Surface;
 
@@ -32,12 +34,11 @@ public class ScreenCastSession {
 
     public static final int PORT = 9010;
 
-    /** 固定横屏采集，便于验证链路 */
-    private static final int WIDTH = 1280;
-    private static final int HEIGHT = 720;
+    /** 采集画面长边上限：车机端全屏显示足够清晰，同时控制手机编码压力 */
+    private static final int MAX_LONG_SIDE = 1600;
     private static final int DPI = 160;
     private static final int FRAME_RATE = 30;
-    private static final int BIT_RATE = 2_500_000;
+    private static final int BIT_RATE = 4_000_000;
     private static final int I_FRAME_INTERVAL = 2;
 
     public interface Listener {
@@ -47,6 +48,10 @@ public class ScreenCastSession {
     private final MediaProjection projection;
     private final String host;
     private final Listener listener;
+
+    /** 按手机实际屏幕比例采集，车机端才能完整显示整个手机屏幕 */
+    private final int captureWidth;
+    private final int captureHeight;
 
     private volatile boolean stopped;
 
@@ -67,6 +72,24 @@ public class ScreenCastSession {
         this.projection = projection;
         this.host = host;
         this.listener = listener;
+        DisplayMetrics metrics = Resources.getSystem().getDisplayMetrics();
+        int shortSide = Math.min(metrics.widthPixels, metrics.heightPixels);
+        int longSide = Math.max(metrics.widthPixels, metrics.heightPixels);
+        if (shortSide <= 0 || longSide <= 0) {
+            shortSide = 720;
+            longSide = 1280;
+        }
+        float scale = Math.min(1f, MAX_LONG_SIDE / (float) longSide);
+        this.captureWidth = toEvenSize(Math.round(shortSide * scale));
+        this.captureHeight = toEvenSize(Math.round(longSide * scale));
+    }
+
+    /**
+     * H.264 要求宽高为偶数，避免编码器拒绝或裁切
+     */
+    private static int toEvenSize(int value) {
+        int even = value & ~1;
+        return Math.max(2, even);
     }
 
     public void start() {
@@ -113,14 +136,14 @@ public class ScreenCastSession {
         socket = s;
         out = new DataOutputStream(s.getOutputStream());
         in = new DataInputStream(s.getInputStream());
-        // 告知车机解码分辨率
-        sendControl("{\"width\":" + WIDTH + ",\"height\":" + HEIGHT + ",\"rotation\":0}");
+        // 告知车机解码分辨率（与手机屏幕同比例，纵向画面也原样呈现）
+        sendControl("{\"width\":" + captureWidth + ",\"height\":" + captureHeight + ",\"rotation\":0}");
         startControlReader();
     }
 
     private void runEncoder() throws IOException {
         MediaCodec encoder = MediaCodec.createEncoderByType("video/avc");
-        MediaFormat format = MediaFormat.createVideoFormat("video/avc", WIDTH, HEIGHT);
+        MediaFormat format = MediaFormat.createVideoFormat("video/avc", captureWidth, captureHeight);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE);
@@ -135,7 +158,7 @@ public class ScreenCastSession {
             inputSurface = surface;
         }
 
-        virtualDisplay = projection.createVirtualDisplay("youthcast", WIDTH, HEIGHT, DPI,
+        virtualDisplay = projection.createVirtualDisplay("youthcast", captureWidth, captureHeight, DPI,
                 android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 surface, null, null);
 
