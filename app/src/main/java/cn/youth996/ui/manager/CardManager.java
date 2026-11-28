@@ -56,7 +56,12 @@ public class CardManager {
         void onDoorLockClick(boolean locked);
     }
 
+    public interface OnTrunkClickListener {
+        void onTrunkClick(boolean open);
+    }
+
     private OnDoorLockClickListener doorLockClickListener;
+    private OnTrunkClickListener trunkClickListener;
     
     private static final String PREFS_NAME = "frequent_apps_prefs";
     private static final String KEY_FREQUENT_APPS = "frequent_apps";
@@ -341,28 +346,27 @@ public class CardManager {
         });
         
         btnTrunk.setOnClickListener(v -> {
-            try {
-                boolean isTrunkOpen = imgTrunk.getTag() != null && (boolean) imgTrunk.getTag();
-                
-                if (isTrunkOpen) {
-                    InputStream is = activity.getAssets().open("webui/img/widget/control_trunck0.png");
-                    Bitmap bitmap = BitmapFactory.decodeStream(is);
-                    imgTrunk.setImageBitmap(bitmap);
-                    applyMonochromeTint(imgTrunk);
-                    is.close();
-                    Toast.makeText(activity, "后备箱已关闭", Toast.LENGTH_SHORT).show();
-                } else {
-                    InputStream is = activity.getAssets().open("webui/img/widget/control_trunck1.png");
-                    Bitmap bitmap = BitmapFactory.decodeStream(is);
-                    imgTrunk.setImageBitmap(bitmap);
-                    applyMonochromeTint(imgTrunk);
-                    is.close();
-                    Toast.makeText(activity, "后备箱已打开", Toast.LENGTH_SHORT).show();
-                }
-                
-                imgTrunk.setTag(!isTrunkOpen);
-            } catch (IOException e) {
-                e.printStackTrace();
+            boolean isTrunkOpen = imgTrunk.getTag() != null && (boolean) imgTrunk.getTag();
+            boolean targetOpen = !isTrunkOpen;
+            if (targetOpen) {
+                // 打开属于高风险动作，先二次确认，避免误触
+                new AlertDialog.Builder(activity)
+                        .setTitle("打开后备箱")
+                        .setMessage("确定要打开后备箱吗？")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("打开", (dialog, which) -> {
+                            Toast.makeText(activity, "正在打开后备箱…", Toast.LENGTH_SHORT).show();
+                            if (trunkClickListener != null) {
+                                trunkClickListener.onTrunkClick(true);
+                            }
+                        })
+                        .show();
+                return;
+            }
+            // 图标等车机返回成功后再切换，避免控制失败时误导
+            Toast.makeText(activity, "正在关闭后备箱…", Toast.LENGTH_SHORT).show();
+            if (trunkClickListener != null) {
+                trunkClickListener.onTrunkClick(false);
             }
         });
         
@@ -371,6 +375,33 @@ public class CardManager {
 
     public void setOnDoorLockClickListener(OnDoorLockClickListener listener) {
         this.doorLockClickListener = listener;
+    }
+
+    public void setOnTrunkClickListener(OnTrunkClickListener listener) {
+        this.trunkClickListener = listener;
+    }
+
+    /** 后备箱控制成功后再更新图标状态 */
+    public void updateTrunkState(boolean open) {
+        if (vehicleControlCard == null) {
+            return;
+        }
+        ImageView imgTrunk = vehicleControlCard.findViewById(R.id.img_trunk);
+        if (imgTrunk == null) {
+            return;
+        }
+        try {
+            InputStream is = activity.getAssets().open(open
+                    ? "webui/img/widget/control_trunck1.png"
+                    : "webui/img/widget/control_trunck0.png");
+            Bitmap bitmap = BitmapFactory.decodeStream(is);
+            imgTrunk.setImageBitmap(bitmap);
+            applyMonochromeTint(imgTrunk);
+            imgTrunk.setTag(open);
+            is.close();
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
     }
 
     /**

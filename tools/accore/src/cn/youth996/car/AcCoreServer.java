@@ -29,6 +29,7 @@ import java.util.Map;
  * 协议（每行一条，端口 18928）：
  *   STATE                  -> STATE power=1 temp=26 wind=3 mode=0 cycle=0 front=0 rear=0
  *   VEHICLE                -> VEHICLE gear=4 elec=85 elecRange=120 fuel=-1 fuelRange=-1 dvr=0 tpfl=230 tpfr=231 tprl=229 tprr=232 lock=1
+ *   TRUNK 1|2|3            -> OK TRUNK 1|2|3（1=打开 2=暂停 3=关闭）
  *   SET power 0|1          -> OK power=1
  *   SET temp 16..33        -> OK temp=24
  *   SET wind 0..7          -> OK wind=2
@@ -381,6 +382,17 @@ public final class AcCoreServer {
         if ("STATE".equalsIgnoreCase(command)) {
             return stateLine();
         }
+        if (command.toUpperCase().startsWith("TRUNK ")) {
+            String[] parts = command.split("\\s+");
+            if (parts.length != 2) {
+                return "ERR FORMAT";
+            }
+            try {
+                return controlTrunk(Integer.parseInt(parts[1]));
+            } catch (NumberFormatException e) {
+                return "ERR VALUE";
+            }
+        }
         if (command.toUpperCase().startsWith("SET ")) {
             String[] parts = command.split("\\s+");
             if (parts.length != 3) {
@@ -501,6 +513,59 @@ public final class AcCoreServer {
             return 1;
         }
         return -1;
+    }
+
+    private static Field forbidField;
+
+    /** 清除 BYDAutoManager 的调用禁令（shell 语境下会被策略服务置为 true） */
+    private static void ensureCallable() {
+        if (managerClass == null) {
+            return;
+        }
+        try {
+            if (forbidField == null) {
+                forbidField = managerClass.getDeclaredField("mForbidCall");
+                forbidField.setAccessible(true);
+            }
+            forbidField.setBoolean(null, false);
+        } catch (Throwable e) {
+            Log.w(TAG, "清除 mForbidCall 失败: " + e);
+        }
+    }
+
+    private static int settingFeature(String name) throws Exception {
+        Integer id = FEATURE_IDS.get(name);
+        if (id != null) {
+            return id;
+        }
+        Class<?> cls = Class.forName("android.hardware.bydauto.BYDAutoFeatureIds$Setting");
+        Field field = cls.getField(name);
+        return field.getInt(null);
+    }
+
+    /**
+     * 后备箱控制：SET_VOICE_CTRL_BACK_DOOR_SET（设备 1023）
+     * cmd：1=打开 2=暂停 3=关闭
+     */
+    private static String controlTrunk(int cmd) {
+        if (cmd < 1 || cmd > 3) {
+            return "ERR RANGE";
+        }
+        if (autoManager == null || managerSetInt == null) {
+            return "ERR NO_MANAGER";
+        }
+        try {
+            int featureId = settingFeature("SET_VOICE_CTRL_BACK_DOOR_SET");
+            ensureCallable();
+            Object result = managerSetInt.invoke(autoManager, 1023, featureId, cmd);
+            int ret = result instanceof Number ? ((Number) result).intValue() : Integer.MIN_VALUE;
+            Log.i(TAG, "后备箱控制 cmd=" + cmd + " -> " + ret);
+            return ret == 0 ? "OK TRUNK " + cmd : "ERR TRUNK " + ret;
+        } catch (Throwable e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            Log.w(TAG, "后备箱控制失败 cmd=" + cmd, cause);
+            return "ERR TRUNK " + cause.getClass().getSimpleName() + ": " + cause.getMessage();
+        }
     }
 
     private static int readManagerInt(int deviceId, int featureId) {

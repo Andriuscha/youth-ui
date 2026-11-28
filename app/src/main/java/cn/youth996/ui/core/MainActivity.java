@@ -795,6 +795,17 @@ public class MainActivity extends AppCompatActivity {
                     handler.postDelayed(this::refreshVehicleState, success ? 800 : 300);
                 });
             });
+            cardManager.setOnTrunkClickListener(open ->
+                AcCoreBridge.get().controlTrunk(this, open, (success, message) -> {
+                    if (success) {
+                        cardManager.updateTrunkState(open);
+                        Toast.makeText(this, open ? "后备箱已打开" : "后备箱已关闭",
+                                Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(this, "后备箱控制失败：" + message,
+                                Toast.LENGTH_SHORT).show();
+                    }
+                }));
         }
     }
 

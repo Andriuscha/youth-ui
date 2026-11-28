@@ -285,6 +285,31 @@ public final class AcCoreBridge {
     }
 
     /**
+     * 后备箱控制：open=true 打开，false 关闭。
+     * 走 accore 的 TRUNK 指令（SET_VOICE_CTRL_BACK_DOOR_SET）。
+     */
+    public void controlTrunk(Context context, boolean open, SimpleCommandCallback callback) {
+        final Context appContext = context.getApplicationContext();
+        io.execute(() -> {
+            String response = null;
+            if (!transportSkipped()) {
+                try {
+                    ensureStartedSync(appContext);
+                    response = requestWithRetry("TRUNK " + (open ? 1 : 3));
+                } catch (Exception e) {
+                    Log.e(TAG, "后备箱控制失败: " + e.getMessage());
+                }
+                transportCooldownUntil = response == null
+                        ? System.currentTimeMillis() + TRANSPORT_COOLDOWN_MS : 0;
+            }
+            final boolean success = response != null && response.startsWith("OK");
+            final String message = success ? null
+                    : (response != null ? describeError(response) : "后备箱服务未响应");
+            main.post(() -> callback.onResult(success, message));
+        });
+    }
+
+    /**
      * 下发空调命令并回读最新状态。
      * 核心服务/车机 SDK 不可用时，自动改用语音助手广播兜底，并做本地乐观更新。
      *
@@ -485,6 +510,9 @@ public final class AcCoreBridge {
         }
         if (response.contains("RANGE")) {
             return "参数超出范围";
+        }
+        if (response.startsWith("ERR TRUNK")) {
+            return "后备箱控制被车机拒绝";
         }
         return response.startsWith("ERR ") ? response.substring(4) : response;
     }
