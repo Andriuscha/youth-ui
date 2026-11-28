@@ -137,6 +137,7 @@
 
         <!-- 窗口圆角 -->
         <LinearLayout
+            android:id="@+id/row_corner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"

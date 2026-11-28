@@ -94,6 +94,12 @@ public class SettingsSystemFragment extends Fragment {
     private LinearLayout layoutMusicCardCustomize;
     private TextView textMusicCardCustomStatus;
 
+    private LinearLayout layoutMapPipCustomize;
+    private TextView textMapPipCustomStatus;
+
+    private LinearLayout layoutMusicPipCustomize;
+    private TextView textMusicPipCustomStatus;
+
     private SharedPreferences prefs;
 
     @Nullable
@@ -154,6 +160,12 @@ public class SettingsSystemFragment extends Fragment {
 
         layoutMusicCardCustomize = view.findViewById(R.id.layout_music_card_customize);
         textMusicCardCustomStatus = view.findViewById(R.id.text_music_card_custom_status);
+
+        layoutMapPipCustomize = view.findViewById(R.id.layout_map_pip_customize);
+        textMapPipCustomStatus = view.findViewById(R.id.text_map_pip_custom_status);
+
+        layoutMusicPipCustomize = view.findViewById(R.id.layout_music_pip_customize);
+        textMusicPipCustomStatus = view.findViewById(R.id.text_music_pip_custom_status);
     }
 
     private void loadSettings() {
@@ -200,6 +212,30 @@ public class SettingsSystemFragment extends Fragment {
         refreshThirdPipApp();
         refreshMapFloatCustomizeStatus();
         refreshMusicCardCustomizeStatus();
+        refreshMapPipCustomizeStatus();
+        refreshMusicPipCustomizeStatus();
+        updatePipCustomizeVisibility();
+    }
+
+    /**
+     * 画中画模式与普通窗口形态的自定义入口二选一显示：
+     * 开启画中画时只显示画中画自定义，关闭时只显示悬浮地图/音乐卡片自定义。
+     */
+    private void updatePipCustomizeVisibility() {
+        boolean mapPip = switchMapPipMode != null && switchMapPipMode.isChecked();
+        boolean musicPip = switchMusicPipMode != null && switchMusicPipMode.isChecked();
+        if (layoutMapPipCustomize != null) {
+            layoutMapPipCustomize.setVisibility(mapPip ? View.VISIBLE : View.GONE);
+        }
+        if (layoutMapFloatCustomize != null) {
+            layoutMapFloatCustomize.setVisibility(mapPip ? View.GONE : View.VISIBLE);
+        }
+        if (layoutMusicPipCustomize != null) {
+            layoutMusicPipCustomize.setVisibility(musicPip ? View.VISIBLE : View.GONE);
+        }
+        if (layoutMusicCardCustomize != null) {
+            layoutMusicCardCustomize.setVisibility(musicPip ? View.GONE : View.VISIBLE);
+        }
     }
 
     /**
@@ -494,6 +530,7 @@ public class SettingsSystemFragment extends Fragment {
             switchMusicPipMode.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 if (getContext() == null) return;
                 DesktopCardSettings.setMusicPipMode(requireContext(), isChecked);
+                updatePipCustomizeVisibility();
                 applyCardPipSettings();
                 if (isChecked && DesktopCardSettings.getMusicPackage(requireContext()).isEmpty()) {
                     Toast.makeText(requireContext(), "请先选择默认音乐应用",
@@ -506,6 +543,7 @@ public class SettingsSystemFragment extends Fragment {
             switchMapPipMode.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 if (getContext() == null) return;
                 FloatingWindowManager.setMapPipMode(requireContext(), isChecked);
+                updatePipCustomizeVisibility();
                 // 切换模式时先关闭悬浮窗形态，再按卡片画中画模式重新应用
                 if (FloatingWindowManager.isAmapFloatShowing()) {
                     FloatingWindowManager.hideAmapFloatMap(requireContext());
@@ -554,6 +592,14 @@ public class SettingsSystemFragment extends Fragment {
 
         if (layoutMusicCardCustomize != null) {
             layoutMusicCardCustomize.setOnClickListener(v -> showMusicCardCustomizeDialog());
+        }
+
+        if (layoutMapPipCustomize != null) {
+            layoutMapPipCustomize.setOnClickListener(v -> showPipCustomizeDialog(true));
+        }
+
+        if (layoutMusicPipCustomize != null) {
+            layoutMusicPipCustomize.setOnClickListener(v -> showPipCustomizeDialog(false));
         }
     }
 
@@ -982,6 +1028,142 @@ public class SettingsSystemFragment extends Fragment {
         });
     }
 
+    // ==================== 画中画窗口自定义（地图/音乐） ====================
+
+    /** 回显"地图画中画窗口自定义"行的副标题 */
+    private void refreshMapPipCustomizeStatus() {
+        if (getContext() == null || textMapPipCustomStatus == null) return;
+        if (cn.youth996.ui.core.FloatingWindowManager.isMapPipCustomizeEnabled(requireContext())) {
+            cn.youth996.ui.core.FloatingWindowManager.MapCustomize c =
+                    cn.youth996.ui.core.FloatingWindowManager.getMapPipCustomize(requireContext());
+            textMapPipCustomStatus.setText("已启用：left=" + c.leftDp + "dp  top=" + c.topDp
+                    + "dp  " + c.widthDp + "x" + c.heightDp + "dp");
+        } else {
+            textMapPipCustomStatus.setText("未启用：使用默认位置与大小，点击自定义");
+        }
+    }
+
+    /** 回显"音乐画中画窗口自定义"行的副标题 */
+    private void refreshMusicPipCustomizeStatus() {
+        if (getContext() == null || textMusicPipCustomStatus == null) return;
+        if (cn.youth996.ui.core.FloatingWindowManager.isMusicPipCustomizeEnabled(requireContext())) {
+            cn.youth996.ui.core.FloatingWindowManager.MapCustomize c =
+                    cn.youth996.ui.core.FloatingWindowManager.getMusicPipCustomize(requireContext());
+            textMusicPipCustomStatus.setText("已启用：left=" + c.leftDp + "dp  top=" + c.topDp
+                    + "dp  " + c.widthDp + "x" + c.heightDp + "dp");
+        } else {
+            textMusicPipCustomStatus.setText("未启用：使用默认位置与大小，点击自定义");
+        }
+    }
+
+    /**
+     * 弹出画中画窗口自定义对话框（地图/音乐共用）。
+     * 画中画卡片圆角由背景 drawable 固定，因此隐藏圆角设置行。
+     */
+    private void showPipCustomizeDialog(boolean map) {
+        if (getContext() == null) return;
+        LayoutInflater inflater = LayoutInflater.from(requireContext());
+        View dialogView = inflater.inflate(R.layout.dialog_map_pip_customize, null);
+
+        AlertDialog dialog = new AlertDialog.Builder(requireContext())
+                .setTitle(map ? "地图画中画窗口自定义" : "音乐画中画窗口自定义")
+                .setView(dialogView)
+                .create();
+        dialog.setCancelable(true);
+        dialog.show();
+
+        View cornerRow = dialogView.findViewById(R.id.row_corner);
+        if (cornerRow != null) {
+            cornerRow.setVisibility(View.GONE);
+        }
+
+        FrameLayout framePreview = dialogView.findViewById(R.id.frame_pip_preview);
+
+        boolean enabled = map
+                ? cn.youth996.ui.core.FloatingWindowManager.isMapPipCustomizeEnabled(requireContext())
+                : cn.youth996.ui.core.FloatingWindowManager.isMusicPipCustomizeEnabled(requireContext());
+        cn.youth996.ui.core.FloatingWindowManager.MapCustomize current;
+        if (enabled) {
+            current = map
+                    ? cn.youth996.ui.core.FloatingWindowManager.getMapPipCustomize(requireContext())
+                    : cn.youth996.ui.core.FloatingWindowManager.getMusicPipCustomize(requireContext());
+        } else {
+            current = map
+                    ? cn.youth996.ui.core.FloatingWindowManager.getDefaultMapPipCustomize(requireContext())
+                    : cn.youth996.ui.core.FloatingWindowManager.getDefaultMusicPipCustomize(requireContext());
+        }
+
+        float density = requireContext().getResources().getDisplayMetrics().density;
+        int screenWDp = Math.round(
+                requireContext().getResources().getDisplayMetrics().widthPixels / density);
+        int screenHDp = Math.round(
+                requireContext().getResources().getDisplayMetrics().heightPixels / density);
+
+        int minWidth = map ? 200 : 150;
+        int minHeight = map ? 150 : 80;
+        int maxLeft = Math.max(200, screenWDp - minWidth - 8);
+        int maxTop = Math.max(200, screenHDp - minHeight - 8);
+
+        final int[] values = new int[] {
+                clamp(current.topDp, 0, maxTop),
+                clamp(current.leftDp, 0, maxLeft),
+                clamp(current.widthDp, minWidth, 2000),
+                clamp(current.heightDp, minHeight, 2000),
+                16
+        };
+
+        int previewContainerW = (int) (360 * density);
+        int previewContainerH = (int) (200 * density);
+
+        int[] step = new int[] { 2, 2, 2, 2 };
+        int[] min = new int[] { 0, 0, minWidth, minHeight };
+        int[] max = new int[] { maxTop, maxLeft, 2000, 2000 };
+        int[] ids = new int[] {
+                R.id.stepper_top, R.id.stepper_left, R.id.stepper_width, R.id.stepper_height
+        };
+
+        Runnable refreshPreview = () -> applyPreview(framePreview, values[0], values[1],
+                values[2], values[3], values[4], previewContainerW, previewContainerH, density);
+
+        for (int i = 0; i < ids.length; i++) {
+            LinearLayout stepper = dialogView.findViewById(ids[i]);
+            bindStepperEditText(stepper, values, i, step[i], min[i], max[i], refreshPreview);
+        }
+        refreshPreview.run();
+
+        dialogView.findViewById(R.id.btn_reset).setOnClickListener(v -> {
+            cn.youth996.ui.core.FloatingWindowManager.MapCustomize def = map
+                    ? cn.youth996.ui.core.FloatingWindowManager.getDefaultMapPipCustomize(requireContext())
+                    : cn.youth996.ui.core.FloatingWindowManager.getDefaultMusicPipCustomize(requireContext());
+            values[0] = clamp(def.topDp, 0, maxTop);
+            values[1] = clamp(def.leftDp, 0, maxLeft);
+            values[2] = clamp(def.widthDp, minWidth, 2000);
+            values[3] = clamp(def.heightDp, minHeight, 2000);
+            for (int i = 0; i < ids.length; i++) {
+                LinearLayout stepper = dialogView.findViewById(ids[i]);
+                EditText edit = stepper.findViewById(R.id.text_value);
+                edit.setText(String.valueOf(values[i]));
+            }
+            refreshPreview.run();
+        });
+
+        dialogView.findViewById(R.id.btn_ok).setOnClickListener(v -> {
+            cn.youth996.ui.core.FloatingWindowManager.MapCustomize newValue =
+                    new cn.youth996.ui.core.FloatingWindowManager.MapCustomize(
+                            true, values[0], values[1], values[2], values[3], values[4]);
+            if (map) {
+                cn.youth996.ui.core.FloatingWindowManager.setMapPipCustomize(requireContext(), newValue);
+                refreshMapPipCustomizeStatus();
+            } else {
+                cn.youth996.ui.core.FloatingWindowManager.setMusicPipCustomize(requireContext(), newValue);
+                refreshMusicPipCustomizeStatus();
+            }
+            // 画中画正在显示时立即按新位置/尺寸重新应用
+            applyCardPipSettings();
+            dialog.dismiss();
+        });
+    }
+
     /**
      * 弹出"悬浮地图窗口自定义"对话框（参考叁迪UI 设置页的悬浮地图窗口自定义面板）。
      * 实时预览：拖动步进器时预览区域同步更新模拟悬浮窗的位置/尺寸/圆角。
@@ -1179,14 +1361,9 @@ public class SettingsSystemFragment extends Fragment {
                 if (s.length() == 0) return; // 允许暂时为空，失焦再补
                 try {
                     int parsed = Integer.parseInt(s.toString());
+                    // 输入过程中不回流改写文本，否则中间值（如 7、71）被 clamp 成最小值后
+                    // 会让后续输入继续拼接，永远输不进 200~2000 之间的目标值。
                     values[index] = clamp(parsed, min, max);
-                    // 如果输入超出了范围，clamp 后修正显示
-                    if (values[index] != parsed) {
-                        editingFromCode[0] = true;
-                        edit.setText(String.valueOf(values[index]));
-                        editingFromCode[0] = false;
-                        edit.setSelection(edit.getText().length());
-                    }
                     onChanged.run();
                 } catch (NumberFormatException ignored) {
                 }

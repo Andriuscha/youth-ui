@@ -293,7 +293,7 @@ public class MainActivity extends AppCompatActivity {
                     && pip.isShowing(appliedMusicPipPackage)) {
                 pip.hide(appliedMusicPipPackage);
             }
-            int[] rect = getPipRect(MUSIC_PIP_RECT);
+            int[] rect = getMusicPipRect();
             if (pip.show(this, musicPackage, rect[0], rect[1], rect[2], rect[3])) {
                 appliedMusicPipPackage = musicPackage;
             }
@@ -310,7 +310,7 @@ public class MainActivity extends AppCompatActivity {
                     && pip.isShowing(appliedMapPipPackage)) {
                 pip.hide(appliedMapPipPackage);
             }
-            int[] rect = getPipRect(threeColumn ? MAP_PIP_RECT_THREE : MAP_PIP_RECT);
+            int[] rect = getMapPipRect(threeColumn);
             if (pip.show(this, mapPackage, rect[0], rect[1], rect[2], rect[3])) {
                 appliedMapPipPackage = mapPackage;
             }
@@ -453,7 +453,7 @@ public class MainActivity extends AppCompatActivity {
             if (pip.isShowing(packageName)) {
                 return true;
             }
-            int[] rect = getPipRect(MUSIC_PIP_RECT);
+            int[] rect = getMusicPipRect();
             if (pip.show(this, packageName, rect[0], rect[1], rect[2], rect[3])) {
                 appliedMusicPipPackage = packageName;
                 return true;
@@ -470,7 +470,7 @@ public class MainActivity extends AppCompatActivity {
         }
         boolean threeColumn = DesktopCardSettings.getLayoutMode(this)
                 == DesktopCardSettings.LAYOUT_THREE_COLUMN;
-        int[] rect = getPipRect(threeColumn ? MAP_PIP_RECT_THREE : MAP_PIP_RECT);
+        int[] rect = getMapPipRect(threeColumn);
         if (pip.show(this, packageName, rect[0], rect[1], rect[2], rect[3])) {
             appliedMapPipPackage = packageName;
             refreshFloatingMapButtonIcon();
@@ -511,6 +511,41 @@ public class MainActivity extends AppCompatActivity {
         int y = Math.round(ratio[1] * screenHeight);
         int width = Math.min(Math.round(ratio[2] * screenWidth), screenWidth - x);
         int height = Math.min(Math.round(ratio[3] * screenHeight), screenHeight - y);
+        return new int[]{x, y, width, height};
+    }
+
+    /**
+     * 地图画中画窗口矩形：优先使用系统设置中自定义的位置/尺寸，否则用布局预设比例
+     */
+    private int[] getMapPipRect(boolean threeColumn) {
+        if (FloatingWindowManager.isMapPipCustomizeEnabled(this)) {
+            return customizeToPipRect(FloatingWindowManager.getMapPipCustomize(this));
+        }
+        return getPipRect(threeColumn ? MAP_PIP_RECT_THREE : MAP_PIP_RECT);
+    }
+
+    /**
+     * 音乐画中画窗口矩形：优先使用系统设置中自定义的位置/尺寸，否则用预设比例
+     */
+    private int[] getMusicPipRect() {
+        if (FloatingWindowManager.isMusicPipCustomizeEnabled(this)) {
+            return customizeToPipRect(FloatingWindowManager.getMusicPipCustomize(this));
+        }
+        return getPipRect(MUSIC_PIP_RECT);
+    }
+
+    /**
+     * 把 dp 自定义值换算成屏幕像素矩形，并限制不出屏
+     */
+    private int[] customizeToPipRect(FloatingWindowManager.MapCustomize c) {
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        float density = metrics.density;
+        int screenWidth = metrics.widthPixels;
+        int screenHeight = metrics.heightPixels;
+        int x = Math.max(0, Math.min(Math.round(c.leftDp * density), screenWidth));
+        int y = Math.max(0, Math.min(Math.round(c.topDp * density), screenHeight));
+        int width = Math.max(1, Math.min(Math.round(c.widthDp * density), screenWidth - x));
+        int height = Math.max(1, Math.min(Math.round(c.heightDp * density), screenHeight - y));
         return new int[]{x, y, width, height};
     }
 
@@ -2130,7 +2165,7 @@ public class MainActivity extends AppCompatActivity {
         // 地图画中画使用调校好的固定矩形（三栏布局时为缩窄后的左栏）
         boolean threeColumn = DesktopCardSettings.getLayoutMode(this)
                 == DesktopCardSettings.LAYOUT_THREE_COLUMN;
-        int[] rect = getPipRect(threeColumn ? MAP_PIP_RECT_THREE : MAP_PIP_RECT);
+        int[] rect = getMapPipRect(threeColumn);
         boolean shown = rect[2] > 0
                 ? PipDisplayManager.get().show(this, mapPackage, rect[0], rect[1], rect[2], rect[3])
                 : PipDisplayManager.get().show(this, mapPackage);

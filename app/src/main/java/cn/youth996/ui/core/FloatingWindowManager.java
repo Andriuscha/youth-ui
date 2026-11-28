@@ -300,6 +300,122 @@ public class FloatingWindowManager {
                 .getBoolean(KEY_MUSIC_CUSTOM_ENABLED, false);
     }
 
+    // ==================== 画中画窗口自定义（地图/音乐） ====================
+    // 画中画模式下的窗口由 PipDisplayManager 以像素矩形显示，
+    // 这里以 dp 保存用户自定义的位置/尺寸，换算后覆盖默认比例矩形。
+
+    private static final String KEY_MAP_PIP_CUSTOM_ENABLED = "map_pip_custom_enabled";
+    private static final String KEY_MAP_PIP_CUSTOM_TOP = "map_pip_custom_top";
+    private static final String KEY_MAP_PIP_CUSTOM_LEFT = "map_pip_custom_left";
+    private static final String KEY_MAP_PIP_CUSTOM_WIDTH = "map_pip_custom_width";
+    private static final String KEY_MAP_PIP_CUSTOM_HEIGHT = "map_pip_custom_height";
+
+    private static final String KEY_MUSIC_PIP_CUSTOM_ENABLED = "music_pip_custom_enabled";
+    private static final String KEY_MUSIC_PIP_CUSTOM_TOP = "music_pip_custom_top";
+    private static final String KEY_MUSIC_PIP_CUSTOM_LEFT = "music_pip_custom_left";
+    private static final String KEY_MUSIC_PIP_CUSTOM_WIDTH = "music_pip_custom_width";
+    private static final String KEY_MUSIC_PIP_CUSTOM_HEIGHT = "music_pip_custom_height";
+
+    /**
+     * 默认地图画中画窗口（dp），与 MainActivity 的 MAP_PIP_RECT 比例一致：
+     * x=30/2560, y=75/1440, w=1723/2560, h=999/1440
+     */
+    public static MapCustomize getDefaultMapPipCustomize(Context context) {
+        return ratioToCustomize(context, 30f / 2560f, 75f / 1440f, 1723f / 2560f, 999f / 1440f);
+    }
+
+    /**
+     * 默认音乐画中画窗口（dp），与 MainActivity 的 MUSIC_PIP_RECT 比例一致：
+     * x=1812/2560, y=74/1440, w=716/2560, h=996/1440
+     */
+    public static MapCustomize getDefaultMusicPipCustomize(Context context) {
+        return ratioToCustomize(context, 1812f / 2560f, 74f / 1440f, 716f / 2560f, 996f / 1440f);
+    }
+
+    private static MapCustomize ratioToCustomize(Context context, float leftRatio, float topRatio,
+                                                 float widthRatio, float heightRatio) {
+        float density = context.getResources().getDisplayMetrics().density;
+        int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+        int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
+        return new MapCustomize(
+                true,
+                Math.round(topRatio * screenHeight / density),
+                Math.round(leftRatio * screenWidth / density),
+                Math.round(widthRatio * screenWidth / density),
+                Math.round(heightRatio * screenHeight / density),
+                16
+        );
+    }
+
+    /** 读取地图画中画自定义值（未启用时返回默认值快照） */
+    public static MapCustomize getMapPipCustomize(Context context) {
+        return getPipCustomize(context, getDefaultMapPipCustomize(context),
+                KEY_MAP_PIP_CUSTOM_ENABLED, KEY_MAP_PIP_CUSTOM_TOP, KEY_MAP_PIP_CUSTOM_LEFT,
+                KEY_MAP_PIP_CUSTOM_WIDTH, KEY_MAP_PIP_CUSTOM_HEIGHT);
+    }
+
+    /** 保存地图画中画自定义值并启用 */
+    public static void setMapPipCustomize(Context context, MapCustomize value) {
+        setPipCustomize(context, value, KEY_MAP_PIP_CUSTOM_ENABLED, KEY_MAP_PIP_CUSTOM_TOP,
+                KEY_MAP_PIP_CUSTOM_LEFT, KEY_MAP_PIP_CUSTOM_WIDTH, KEY_MAP_PIP_CUSTOM_HEIGHT);
+    }
+
+    /** 是否启用了地图画中画窗口自定义 */
+    public static boolean isMapPipCustomizeEnabled(Context context) {
+        return context.getSharedPreferences(MAP_PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_MAP_PIP_CUSTOM_ENABLED, false);
+    }
+
+    /** 读取音乐画中画自定义值（未启用时返回默认值快照） */
+    public static MapCustomize getMusicPipCustomize(Context context) {
+        return getPipCustomize(context, getDefaultMusicPipCustomize(context),
+                KEY_MUSIC_PIP_CUSTOM_ENABLED, KEY_MUSIC_PIP_CUSTOM_TOP, KEY_MUSIC_PIP_CUSTOM_LEFT,
+                KEY_MUSIC_PIP_CUSTOM_WIDTH, KEY_MUSIC_PIP_CUSTOM_HEIGHT);
+    }
+
+    /** 保存音乐画中画自定义值并启用 */
+    public static void setMusicPipCustomize(Context context, MapCustomize value) {
+        setPipCustomize(context, value, KEY_MUSIC_PIP_CUSTOM_ENABLED, KEY_MUSIC_PIP_CUSTOM_TOP,
+                KEY_MUSIC_PIP_CUSTOM_LEFT, KEY_MUSIC_PIP_CUSTOM_WIDTH, KEY_MUSIC_PIP_CUSTOM_HEIGHT);
+    }
+
+    /** 是否启用了音乐画中画窗口自定义 */
+    public static boolean isMusicPipCustomizeEnabled(Context context) {
+        return context.getSharedPreferences(MAP_PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_MUSIC_PIP_CUSTOM_ENABLED, false);
+    }
+
+    private static MapCustomize getPipCustomize(Context context, MapCustomize defaults,
+                                                String keyEnabled, String keyTop, String keyLeft,
+                                                String keyWidth, String keyHeight) {
+        android.content.SharedPreferences prefs =
+                context.getSharedPreferences(MAP_PREFS_NAME, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean(keyEnabled, false)) {
+            return defaults;
+        }
+        return new MapCustomize(
+                true,
+                prefs.getInt(keyTop, defaults.topDp),
+                prefs.getInt(keyLeft, defaults.leftDp),
+                prefs.getInt(keyWidth, defaults.widthDp),
+                prefs.getInt(keyHeight, defaults.heightDp),
+                defaults.cornerDp
+        );
+    }
+
+    private static void setPipCustomize(Context context, MapCustomize value,
+                                        String keyEnabled, String keyTop, String keyLeft,
+                                        String keyWidth, String keyHeight) {
+        context.getSharedPreferences(MAP_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(keyEnabled, value.enabled)
+                .putInt(keyTop, value.topDp)
+                .putInt(keyLeft, value.leftDp)
+                .putInt(keyWidth, value.widthDp)
+                .putInt(keyHeight, value.heightDp)
+                .apply();
+    }
+
     /** 高德悬浮窗当前是否正在显示（由本应用控制） */
     private static boolean isAmapFloatShowing = false;
 
