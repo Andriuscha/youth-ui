@@ -39,6 +39,15 @@ public class YouthAccessibilityService extends AccessibilityService {
     public static YouthAccessibilityService getInstance() {
         return instance;
     }
+
+    /**
+     * 打开系统最近任务（RecentsActivity 未导出，普通 startActivity 会被拒绝，
+     * 只能通过无障碍的全局动作触发）
+     */
+    public static boolean openRecents() {
+        YouthAccessibilityService service = instance;
+        return service != null && service.performGlobalAction(GLOBAL_ACTION_RECENTS);
+    }
     
     public void setOnAppChangeListener(OnAppChangeListener listener) {
         this.appChangeListener = listener;

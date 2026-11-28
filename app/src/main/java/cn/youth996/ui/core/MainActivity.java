@@ -2075,15 +2075,8 @@ public class MainActivity extends AppCompatActivity {
         View btnRecent = findViewById(R.id.btn_recent);
         if (btnRecent != null) {
             btnRecent.setOnClickListener(v -> {
-                Toast.makeText(this, "打开最近任务", Toast.LENGTH_SHORT).show();
-                try {
-                    Intent recentIntent = new Intent();
-                    recentIntent.setClassName("com.android.systemui",
-                        "com.android.systemui.recents.RecentsActivity");
-                    recentIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(recentIntent);
-                } catch (Exception e) {
-                    Toast.makeText(this, "无法打开最近任务", Toast.LENGTH_SHORT).show();
+                if (!YouthAccessibilityService.openRecents()) {
+                    Toast.makeText(this, "请先开启无障碍服务", Toast.LENGTH_SHORT).show();
                 }
             });
         }
