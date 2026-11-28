@@ -8,7 +8,9 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.HashMap;
@@ -78,6 +80,9 @@ public final class AcCoreServer {
     /** 胎压设备 */
     private static Object tyreDevice;
     private static Class<?> tyreClass;
+
+    /** 车机事件订阅：shell 主动 getInt 前需先注册监听，否则门锁等模块读到的总是 0 */
+    private static boolean managerSubscribed;
 
     /** 运行时从 BYDAutoFeatureIds 读到的 特性名 -> ID */
     private static final Map<String, Integer> FEATURE_IDS = new HashMap<>();
@@ -443,6 +448,7 @@ public final class AcCoreServer {
         builder.append(" tpfr=").append(readTyrePressure(2));
         builder.append(" tprl=").append(readTyrePressure(3));
         builder.append(" tprr=").append(readTyrePressure(4));
+        ensureManagerSubscribed();
         builder.append(" lock=").append(readDoorLock());
         return builder.toString();
     }
@@ -477,18 +483,19 @@ public final class AcCoreServer {
     /**
      * 车门锁状态：1=已上锁 0=已解锁 -1=不可用
      * 1) 门锁设备 1041 的各门锁状态（1=解锁 2=上锁）
-     * 2) 车身设备 1001 的整车锁类型兜底（1=解锁 2=上锁）
+     * 2) OTA 左前门锁（特性号随车型 CAN 类型变化，运行时反射获取）
+     * 3) 车身设备 1001 的整车锁类型兜底（1=解锁 2=上锁）
      */
     private static int readDoorLock() {
-        // 优先读 OTA 的左前门锁状态：1=解锁 2=上锁
-        int otaLock = readManagerInt(1032, 0x40700008);
-        if (otaLock == 1) {
+        // 1) 门锁设备 1041 是最直接的状态源，优先用左前门判断
+        int lf = readManagerInt(1041, 0x39400034);
+        if (lf == 1) {
             return 0;
         }
-        if (otaLock == 2) {
+        if (lf == 2) {
             return 1;
         }
-        int[] featureIds = {0x39400034, 0x39400036, 0x39400038, 0x3940003A};
+        int[] featureIds = {0x39400036, 0x39400038, 0x3940003A};
         boolean hasLocked = false;
         boolean hasUnlocked = false;
         for (int featureId : featureIds) {
@@ -505,6 +512,18 @@ public final class AcCoreServer {
         if (hasUnlocked) {
             return 0;
         }
+        // 2) OTA 左前门锁：特性号随车型变化，运行时获取；1=上锁 2=解锁（与 1041 相反）
+        Integer otaId = otaFeatureId("OTA_LF_DOOR_LOCK");
+        if (otaId != null) {
+            int otaLock = readManagerInt(1032, otaId);
+            if (otaLock == 1) {
+                return 1;
+            }
+            if (otaLock == 2) {
+                return 0;
+            }
+        }
+        // 3) 车身设备整车锁
         int whole = readManagerInt(1001, 0x38400032);
         if (whole == 1) {
             return 0;
@@ -513,6 +532,40 @@ public final class AcCoreServer {
             return 1;
         }
         return -1;
+    }
+
+    private static void ensureManagerSubscribed() {
+        if (managerSubscribed || !managerReady) {
+            return;
+        }
+        managerSubscribed = true;
+        try {
+            Class<?> listenerClass = Class.forName("android.hardware.BYDAutoManager$OnBYDAutoListener");
+            Object listener = Proxy.newProxyInstance(listenerClass.getClassLoader(),
+                    new Class<?>[]{listenerClass}, new InvocationHandler() {
+                        @Override
+                        public Object invoke(Object proxy, Method method, Object[] args) {
+                            return null;
+                        }
+                    });
+            managerClass.getMethod("registerListener", listenerClass).invoke(autoManager, listener);
+            Log.i(TAG, "车机事件订阅完成");
+        } catch (Throwable e) {
+            Log.w(TAG, "车机事件订阅失败: " + e);
+        }
+    }
+
+    /** 运行时读取 OTA 特性号：不同车型（CAN/CANFD/丰田）特性号不同 */
+    private static Integer otaFeatureId(String fieldName) {
+        try {
+            Class<?> otaClass = Class.forName("android.hardware.bydauto.BYDAutoFeatureIds$Ota");
+            Field field = otaClass.getField(fieldName);
+            int value = field.getInt(null);
+            return value > 0 ? value : null;
+        } catch (Throwable e) {
+            Log.d(TAG, "读取 OTA 特性号失败: " + fieldName + ", " + e);
+            return null;
+        }
     }
 
     private static Field forbidField;

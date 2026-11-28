@@ -2317,6 +2317,7 @@ public class MainActivity extends AppCompatActivity {
                     }
                     refreshSystemStatusIcons();
                     refreshVehicleState();
+                    // 车门锁状态由 accore 接收车机推送事件后随 VEHICLE 一并返回
                     // 空调状态同样每秒回读，外部按键/车机自动调整也能同步
                     if (System.currentTimeMillis() >= acStateCooldownUntil) {
                         refreshAcStateFromCar();
@@ -2391,7 +2392,7 @@ public class MainActivity extends AppCompatActivity {
                         state.tpRl >= 0 ? state.tpRl / 100f : -1f,
                         state.tpRr >= 0 ? state.tpRr / 100f : -1f);
             }
-            // 车门锁：用户刚点过按钮时保留手动显示，之后恢复真实状态
+            // 车门锁：外部上锁/解锁随每秒 VEHICLE 轮询实时同步
             if (state.lock >= 0 && System.currentTimeMillis() >= doorLockOverrideUntil) {
                 cardManager.updateDoorLock(state.lock);
             }

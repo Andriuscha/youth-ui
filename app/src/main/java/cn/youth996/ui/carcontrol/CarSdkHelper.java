@@ -61,20 +61,4 @@ public final class CarSdkHelper {
         }
     }
 
-    /**
-     * 门锁状态：1=解锁 2=上锁，其他为无效或错误。
-     */
-    public static int readDoorLock(Context context) {
-        if (!initSetting(context)) {
-            return ERROR;
-        }
-        try {
-            Method method = settingClass.getMethod("getDoorLock");
-            Object result = method.invoke(settingDevice);
-            return result instanceof Number ? ((Number) result).intValue() : ERROR;
-        } catch (Throwable e) {
-            Log.w(TAG, "getDoorLock 失败: " + e);
-            return ERROR;
-        }
-    }
 }
