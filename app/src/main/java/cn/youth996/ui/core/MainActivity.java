@@ -158,6 +158,8 @@ public class MainActivity extends AppCompatActivity {
     private boolean isRearDefrostOn = false;
     private int airDirection = 0; // BYD 风向 1-7：1=吹脸 2=脸+脚 3=吹脚 4=脚+玻璃 5=吹玻璃 6=脸+脚+玻璃 7=脸+玻璃
     private int windLevel = 0; // 风速档位 0-7，0 为关闭
+    // 空调命令下发后的短暂冷却：期间丢弃轮询回读，避免旧状态覆盖刚下发的指令
+    private long acStateCooldownUntil = 0L;
 
     // 音乐大卡片（黑胶唱片风格，参考叁迪UI）
     private ImageView imgMusicDisc;
@@ -2289,6 +2291,10 @@ public class MainActivity extends AppCompatActivity {
      */
     private void refreshAcStateFromCar() {
         AcCoreBridge.get().requestState(this, (success, message, state) -> {
+            // 命令刚下发时回读可能还是旧值，直接丢弃，交给命令回调刷新
+            if (System.currentTimeMillis() < acStateCooldownUntil) {
+                return;
+            }
             if (success && state != null) {
                 applyAcState(state);
             }
@@ -2311,6 +2317,10 @@ public class MainActivity extends AppCompatActivity {
                     }
                     refreshSystemStatusIcons();
                     refreshVehicleState();
+                    // 空调状态同样每秒回读，外部按键/车机自动调整也能同步
+                    if (System.currentTimeMillis() >= acStateCooldownUntil) {
+                        refreshAcStateFromCar();
+                    }
                     if (handler != null) {
                         handler.postDelayed(this, VEHICLE_POLL_INTERVAL_MS);
                     }
@@ -2413,38 +2423,58 @@ public class MainActivity extends AppCompatActivity {
      * 把车机返回的空调状态同步到本地字段与界面
      */
     private void applyAcState(AcCoreBridge.AcState state) {
+        // 每秒轮询时只有状态变化才刷新图标，避免反复解码图片
+        boolean displayChanged = false;
         if (state.power >= 0) {
-            isAcOn = state.power != 0;
+            boolean on = state.power != 0;
+            if (on != isAcOn) {
+                isAcOn = on;
+                displayChanged = true;
+            }
         }
-        if (state.temp >= MIN_TEMP && state.temp <= MAX_TEMP) {
+        if (state.temp >= MIN_TEMP && state.temp <= MAX_TEMP && state.temp != currentTemp) {
             currentTemp = state.temp;
+            displayChanged = true;
         }
-        if (state.wind >= 0) {
+        if (state.wind >= 0 && state.wind != windLevel) {
             windLevel = state.wind;
+            updateWindLevelIcon();
         }
         if (state.mode >= 0) {
-            airDirection = state.mode % 8;
+            int direction = state.mode % 8;
+            if (direction != airDirection) {
+                airDirection = direction;
+                updateAirDirectionIcon();
+            }
         }
         if (state.frontDefrost >= 0) {
-            isFrontDefrostOn = state.frontDefrost != 0;
+            boolean on = state.frontDefrost != 0;
+            if (on != isFrontDefrostOn) {
+                isFrontDefrostOn = on;
+                loadUiIcon(on
+                        ? "webui/img/navbar/ac_bar_front_defrost1.png"
+                        : "webui/img/navbar/ac_bar_front_defrost0.png", imgDefrostFront);
+                setAcIconActive(imgDefrostFront, on);
+            }
         }
         if (state.rearDefrost >= 0) {
-            isRearDefrostOn = state.rearDefrost != 0;
+            boolean on = state.rearDefrost != 0;
+            if (on != isRearDefrostOn) {
+                isRearDefrostOn = on;
+                setAcIconActive(imgDefrostRear, on);
+            }
         }
-        updateAcTempDisplay();
-        updateWindLevelIcon();
-        updateAirDirectionIcon();
-        loadUiIcon(isFrontDefrostOn
-                ? "webui/img/navbar/ac_bar_front_defrost1.png"
-                : "webui/img/navbar/ac_bar_front_defrost0.png", imgDefrostFront);
-        setAcIconActive(imgDefrostFront, isFrontDefrostOn);
-        setAcIconActive(imgDefrostRear, isRearDefrostOn);
+        if (displayChanged) {
+            updateAcTempDisplay();
+        }
     }
 
     /**
      * 下发空调命令到车机，成功后按回读状态刷新界面
      */
     private void sendAcCommand(String key, int value) {
+        // 命令期间暂停轮询回读，避免旧状态把刚切换的界面又刷回去
+        acStateCooldownUntil = System.currentTimeMillis() + 2500L;
         // 电源开关先本地反馈，车机回读有延迟时也不会出现"点了没反应"
         if ("power".equals(key)) {
             isAcOn = value != 0;
