@@ -2140,12 +2140,15 @@ public class MainActivity extends AppCompatActivity {
     private void refreshFloatingMapButtonIcon() {
         ImageView img = findViewById(R.id.img_floating_state_icon);
         if (img == null) return;
-        if (cn.youth996.ui.core.FloatingWindowManager.isAmapFloatShowing()
-                || PipDisplayManager.get().isShowing(getMapPackage())) {
-            loadUiIcon("webui/img/navbar/sys_nav_bar_guanbi.png", img);
-        } else {
-            loadUiIcon("webui/img/navbar/sys_nav_bar_xuanfu.png", img);
-        }
+        boolean showing = cn.youth996.ui.core.FloatingWindowManager.isAmapFloatShowing()
+                || PipDisplayManager.get().isShowing(getMapPackage());
+        img.setImageResource(showing
+                ? R.drawable.ic_nav_floating_map_close
+                : R.drawable.ic_nav_floating_map);
+        int tint = isNightMode()
+                ? getResources().getColor(R.color.icon_tint_dark, getTheme())
+                : getResources().getColor(R.color.icon_tint_light, getTheme());
+        img.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
     }
 
     /**
