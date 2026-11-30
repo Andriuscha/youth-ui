@@ -291,15 +291,18 @@
                 android:layout_gravity="center"
                 android:scaleType="centerCrop" />
 
-            <!-- 唱针（以右上为轴，播放时落下） -->
-            <ImageView
-                android:id="@+id/img_disc_pointer"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:layout_gravity="top|end"
-                android:rotation="-15"
-                android:scaleType="fitCenter" />
         </FrameLayout>
+
+        <!-- 唱针：放在唱片容器外层，避免摆动时被小容器裁切 -->
+        <ImageView
+            android:id="@+id/img_disc_pointer"
+            android:layout_width="34dp"
+            android:layout_height="92dp"
+            android:layout_alignTop="@id/disc_container"
+            android:layout_alignEnd="@id/disc_container"
+            android:layout_marginEnd="-8dp"
+            android:rotation="-15"
+            android:scaleType="fitCenter" />
 
         <!-- 歌曲名称（超长时跑马灯滚动） -->
         <TextView
@@ -346,15 +349,15 @@
             android:layout_marginTop="8dp"
             android:layout_marginBottom="8dp" />
 
-        <!-- 控制按钮：紧贴歌词下方（跟随上方内容流式排列，不再依赖卡片绝对高度） -->
+        <!-- 控制按钮：贴卡片底部，利用下方留白 -->
         <LinearLayout
             android:id="@+id/layout_music_controls"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center"
-            android:layout_below="@id/layout_lyrics_center"
-            android:layout_marginTop="12dp"
+            android:layout_alignParentBottom="true"
+            android:layout_marginBottom="4dp"
             android:layout_centerHorizontal="true">
 
             <ImageView

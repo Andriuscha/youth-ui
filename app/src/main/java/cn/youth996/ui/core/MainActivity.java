@@ -955,12 +955,12 @@ public class MainActivity extends AppCompatActivity {
         // 黑胶唱片底盘（参考叁迪UI）
         loadImageFromAssets("webui/img/widget/music_disc.png", imgMusicDisc);
 
-        // 唱针：以右上角为轴摆动（暂停 -15°，播放 0°）
+        // 唱针：以顶部圆盘（转轴）圆心为支点摆动（暂停 -15°，播放 0°）
         loadImageFromAssets("webui/img/widget/music_pointer.png", imgDiscPointer);
         if (imgDiscPointer != null) {
             imgDiscPointer.post(() -> {
-                imgDiscPointer.setPivotX(imgDiscPointer.getWidth());
-                imgDiscPointer.setPivotY(0f);
+                imgDiscPointer.setPivotX(imgDiscPointer.getWidth() * 0.70f);
+                imgDiscPointer.setPivotY(imgDiscPointer.getHeight() * 0.10f);
                 imgDiscPointer.setRotation(-15f);
             });
         }

@@ -392,18 +392,18 @@ public class MusicPlayerManager {
             tv.setEllipsize(TextUtils.TruncateAt.END);
 
             if (idx == currentLyricIndex) {
-                // 当前行：14sp + accent 色 + 粗体
-                tv.setTextSize(14);
+                // 当前行：17sp + accent 色 + 粗体
+                tv.setTextSize(17);
                 tv.setTextColor(accentColor);
                 tv.setTypeface(mediumTypeface);
                 tv.setAlpha(1.0f);
-                int padding = dpToPx(3);
+                int padding = dpToPx(4);
                 tv.setPadding(0, padding, 0, padding);
             } else {
-                // 上下行：11sp + 淡色
-                tv.setTextSize(11);
+                // 上下行：13sp + 淡色
+                tv.setTextSize(13);
                 tv.setTextColor(secondaryColor);
-                tv.setAlpha(0.55f);
+                tv.setAlpha(0.7f);
             }
             lyricsContainer.addView(tv);
         }
