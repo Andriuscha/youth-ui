@@ -204,7 +204,7 @@
 
         </LinearLayout>
 
-        <!-- 中间区域：左侧导航 + 右侧音乐播放 -->
+        <!-- 中间区域：仅作为桌面中部的留白/占位（音乐卡为 overlay，地图卡为画中画窗口） -->
         <LinearLayout
             android:id="@+id/center_area"
             android:layout_width="match_parent"
@@ -212,59 +212,7 @@
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:layout_marginTop="@dimen/center_area_margin_top"
-            android:layout_marginBottom="@dimen/center_area_margin_bottom"
-            android:paddingStart="@dimen/center_area_padding_h"
-            android:paddingEnd="@dimen/center_area_padding_h">
-
-            <!-- 左侧：导航卡片占位（音乐卡已移到 overlay，nav 占满剩余空间） -->
-            <FrameLayout
-                android:id="@+id/nav_preview_container"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="@android:color/transparent"
-                android:clickable="false"
-                android:focusable="false">
-
-                <!-- 驾驶模式：占位隐藏，保留 id 以兼容 Java 端 findViewById -->
-                <LinearLayout
-                    android:id="@+id/driving_mode_container"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:orientation="vertical"
-                    android:gravity="center"
-                    android:padding="12dp"
-                    android:visibility="gone">
-                </LinearLayout>
-
-                <!-- 导航模式：仅保留结构以兼容 Java 端，默认 gone -->
-                <LinearLayout
-                    android:id="@+id/nav_mode_container"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:orientation="vertical"
-                    android:gravity="center"
-                    android:padding="12dp"
-                    android:visibility="gone">
-
-                    <ImageView
-                        android:id="@+id/img_nav_preview"
-                        android:layout_width="80dp"
-                        android:layout_height="80dp"
-                        android:scaleType="fitCenter" />
-
-                    <TextView
-                        android:id="@+id/text_nav_mode"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="导航"
-                        android:textSize="12sp"
-                        android:textColor="@color/dark_tech_text"
-                        android:layout_marginTop="8dp"
-                        android:fontFamily="sans-serif-medium" />
-                </LinearLayout>
-            </FrameLayout>
-
-        </LinearLayout>
+            android:layout_marginBottom="@dimen/center_area_margin_bottom" />
 
     </LinearLayout>
 
@@ -536,14 +484,13 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- 中间：空调控制面板 -->
+        <!-- 中间：空调控制面板（不加半透明背景，避免与左右区域形成深浅断层） -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="2"
             android:orientation="horizontal"
             android:gravity="center"
-            android:background="@drawable/frosted_glass_background"
             android:paddingStart="12dp"
             android:paddingEnd="12dp">
 
@@ -656,14 +603,13 @@
                         android:layout_height="48dp"
                         android:background="@drawable/icon_background_selector">
 
-                        <!-- 风量进度条垫底 -->
-                        <ImageView
+                        <!-- 风量档位：虚线样式垫底 -->
+                        <cn.youth996.ui.view.WindLevelView
                             android:id="@+id/img_wind_level"
                             android:layout_width="44dp"
                             android:layout_height="14dp"
                             android:layout_gravity="bottom|center_horizontal"
-                            android:layout_marginBottom="5dp"
-                            android:scaleType="fitXY" />
+                            android:layout_marginBottom="5dp" />
 
                         <!-- 风向图标叠加在上层居中 -->
                         <ImageView

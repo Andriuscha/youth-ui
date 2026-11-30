@@ -104,24 +104,11 @@
         </RadioGroup>
     </LinearLayout>
 
-    <!-- 右侧内容区域 -->
+    <!-- 右侧内容区域（点击弹窗外部或返回键关闭） -->
     <FrameLayout
         android:id="@+id/content_container"
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_weight="1">
-
-        <!-- 关闭按钮 -->
-        <ImageButton
-            android:id="@+id/btn_close"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_gravity="top|end"
-            android:layout_margin="12dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@drawable/ic_close"
-            android:tint="@color/dark_tech_text"
-            android:contentDescription="关闭" />
-    </FrameLayout>
+        android:layout_weight="1" />
 
 </LinearLayout>

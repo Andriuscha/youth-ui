@@ -9,7 +9,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.FrameLayout;
-import android.widget.ImageButton;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 
@@ -31,7 +30,6 @@ public class SettingsDialogFragment extends DialogFragment {
     private RadioButton radioCards;
     private RadioButton radioSystem;
     private RadioButton radioAbout;
-    private ImageButton btnClose;
     private FrameLayout contentContainer;
 
     private Fragment currentFragment;
@@ -108,7 +106,6 @@ public class SettingsDialogFragment extends DialogFragment {
         radioCards = view.findViewById(R.id.radio_cards);
         radioSystem = view.findViewById(R.id.radio_system);
         radioAbout = view.findViewById(R.id.radio_about);
-        btnClose = view.findViewById(R.id.btn_close);
         contentContainer = view.findViewById(R.id.content_container);
     }
 
@@ -128,10 +125,6 @@ public class SettingsDialogFragment extends DialogFragment {
                     showContent(4);
                 }
             });
-        }
-
-        if (btnClose != null) {
-            btnClose.setOnClickListener(v -> dismiss());
         }
     }
 

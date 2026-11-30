@@ -83,9 +83,11 @@
     <color name="card_button_selected">#4400A0C4</color>
     <color name="card_text_primary">#1A1A1A</color>
     <color name="card_text_secondary">#555555</color>
-    <color name="card_accent">#00A0C4</color>
-    <color name="card_warning">#FF9800</color>
-    <color name="card_error">#F44336</color>
+    <!-- 卡片强调色（日间）：胎压数字等，需在浅色卡片上保持足够对比度 -->
+    <color name="card_accent">#007A99</color>
+    <!-- 胎压异常色（日间）：同样加深，保证浅色卡片上的数字可读 -->
+    <color name="card_warning">#C2410C</color>
+    <color name="card_error">#D32F2F</color>
 
     <!-- 小卡片边框：日间模式下需要细边框避免卡融于壁纸背景 -->
     <color name="card_frame_stroke">#26000000</color>

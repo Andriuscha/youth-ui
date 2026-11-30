@@ -2,12 +2,13 @@ package cn.youth996.ui.view;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.util.AttributeSet;
 import android.view.View;
 import androidx.annotation.Nullable;
+
+import cn.youth996.ui.R;
 
 public class BatteryView extends View {
     
@@ -37,19 +38,25 @@ public class BatteryView extends View {
     }
     
     private void init() {
+        // 随日/夜间模式取色：日间深色文字保证浅色状态栏上的可读性，夜间保持白色
+        int foregroundColor = getContext().getResources()
+            .getColor(R.color.statusbar_text, getContext().getTheme());
+        int fillColor = getContext().getResources()
+            .getColor(R.color.accent_green_light, getContext().getTheme());
+
         borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(BORDER_WIDTH);
-        borderPaint.setColor(Color.WHITE);
-        
+        borderPaint.setColor(foregroundColor);
+
         fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         fillPaint.setStyle(Paint.Style.FILL);
-        fillPaint.setColor(Color.parseColor("#00FF88")); // 亮绿色
-        
+        fillPaint.setColor(fillColor);
+
         textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        textPaint.setColor(Color.WHITE);
+        textPaint.setColor(foregroundColor);
         textPaint.setTextSize(28);
-        
+
         batteryRect = new RectF();
     }
     
@@ -100,10 +107,7 @@ public class BatteryView extends View {
         textPaint.setTextSize(percentTextSize);
         float percentX = batteryLeft + (batteryWidth - textPaint.measureText(percentText)) / 2;
         float percentY = batteryTop + (batteryHeight + percentTextSize) / 2 - 2;
-        
-        textPaint.setColor(Color.WHITE);
         canvas.drawText(percentText, percentX, percentY, textPaint);
-        textPaint.setColor(Color.WHITE);
     }
     
     public void setBatteryLevel(int level) {

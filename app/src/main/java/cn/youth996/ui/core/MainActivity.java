@@ -68,6 +68,7 @@ import cn.youth996.ui.manager.ThemeManager;
 import cn.youth996.ui.service.MediaNotificationListenerService;
 import cn.youth996.ui.settings.SettingsDialogFragment;
 import cn.youth996.ui.view.BatteryView;
+import cn.youth996.ui.view.WindLevelView;
 
 /**
  * 主桌面Activity - Youth桌面系统的主入口
@@ -116,7 +117,7 @@ public class MainActivity extends AppCompatActivity {
     private ImageView imgDefrostFront;
     private ImageView imgDefrostRear;
     private ImageView imgAirDirection;
-    private ImageView imgWindLevel;
+    private WindLevelView imgWindLevel;
     private ImageView imgSettings;
     
     // 状态栏组件声明
@@ -132,20 +133,10 @@ public class MainActivity extends AppCompatActivity {
     private TextView textTimeOnly;
     private BatteryView batteryView;
     
-    // 导航预览组件声明
-    private View navModeContainer;
-    private View drivingModeContainer;
-    
     // 高德地图悬浮窗检测（主包名在系统设置-地图设置中可配置）
     private static final String AMAP_STANDALONE_PACKAGE = "com.autonavi.map";
-    private static final String AMAP_FLOAT_WINDOW_ACTIVITY = "com.autonavi.auto.ui.SplashActivity";
     private boolean isAutoNaviFloating = false;
     private Runnable navMonitorRunnable;
-    
-    // 导航模式常量
-    private static final int MODE_DRIVING = 0;
-    private static final int MODE_NAVIGATION = 1;
-    private int currentNavMode = MODE_DRIVING;
 
     // ==================== 空调状态 ====================
     private boolean isAcOn = false;
@@ -291,9 +282,8 @@ public class MainActivity extends AppCompatActivity {
      */
     public void applyCardPipWindows() {
         View musicCard = findViewById(R.id.music_player_card);
-        View navCard = findViewById(R.id.nav_preview_container);
-        if (musicCard == null || navCard == null
-                || musicCard.getWidth() <= 0 || navCard.getWidth() <= 0) {
+        if (musicCard == null || centerArea == null
+                || musicCard.getWidth() <= 0 || centerArea.getWidth() <= 0) {
             // 布局尚未完成，等下一次布局回调
             return;
         }
@@ -825,10 +815,6 @@ public class MainActivity extends AppCompatActivity {
         // iconGrid.setColumnCount(DESKTOP_COLUMNS);
         // iconGrid.setRowCount(DESKTOP_ROWS);
         
-        // 初始化导航预览组件（需要在initCenterArea之前）
-        navModeContainer = findViewById(R.id.nav_mode_container);
-        drivingModeContainer = findViewById(R.id.driving_mode_container);
-        
         // 初始化中间区域组件
         initCenterArea();
         
@@ -879,7 +865,6 @@ public class MainActivity extends AppCompatActivity {
     private void initCenterArea() {
         Log.d("MainActivity", "=== INIT CENTER AREA ===");
         
-        ImageView imgNavPreview = findViewById(R.id.img_nav_preview);
         imgAlbumCoverCenter = findViewById(R.id.img_album_cover_center);
         imgMusicDisc = findViewById(R.id.img_music_disc);
         imgDiscPointer = findViewById(R.id.img_disc_pointer);
@@ -887,7 +872,6 @@ public class MainActivity extends AppCompatActivity {
         ImageView btnPreviousCenter = findViewById(R.id.btn_previous_center);
         ImageView btnPlayPauseCenter = findViewById(R.id.btn_play_pause_center);
         ImageView btnNextCenter = findViewById(R.id.btn_next_center);
-        View navPreviewContainer = findViewById(R.id.nav_preview_container);
         View musicPlayerCard = findViewById(R.id.music_player_card);
         
         ImageView imgMusicSource = findViewById(R.id.img_music_source_icon);
@@ -963,21 +947,10 @@ public class MainActivity extends AppCompatActivity {
     }
     
     private void setupMusicControls() {
-        ImageView imgNavPreview = findViewById(R.id.img_nav_preview);
-        View navPreviewContainer = findViewById(R.id.nav_preview_container);
         ImageView btnPreviousCenter = findViewById(R.id.btn_previous_center);
         ImageView btnPlayPauseCenter = findViewById(R.id.btn_play_pause_center);
         ImageView btnNextCenter = findViewById(R.id.btn_next_center);
         View musicPlayerCard = findViewById(R.id.music_player_card);
-
-        try {
-            InputStream is = getAssets().open("webui/img/widget/automap_logo.png");
-            Bitmap bitmap = BitmapFactory.decodeStream(is);
-            imgNavPreview.setImageBitmap(bitmap);
-            is.close();
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
 
         // 黑胶唱片底盘（参考叁迪UI）
         loadImageFromAssets("webui/img/widget/music_disc.png", imgMusicDisc);
@@ -1020,19 +993,6 @@ public class MainActivity extends AppCompatActivity {
             discRotateAnimator.setRepeatCount(ObjectAnimator.INFINITE);
             discRotateAnimator.setRepeatMode(ObjectAnimator.RESTART);
         }
-        
-        navPreviewContainer.setOnClickListener(v -> {
-            switch (currentNavMode) {
-                case MODE_DRIVING:
-                    Toast.makeText(this, "打开导航应用", Toast.LENGTH_SHORT).show();
-                    launchAmapNavigation();
-                    break;
-                case MODE_NAVIGATION:
-                    Toast.makeText(this, "打开高德地图", Toast.LENGTH_SHORT).show();
-                    launchAmapNavigation();
-                    break;
-            }
-        });
         
         btnPreviousCenter.setOnClickListener(v -> {
             if (musicPlayerManager.hasActiveMusic()) {
@@ -1435,49 +1395,6 @@ public class MainActivity extends AppCompatActivity {
     }
     
     /**
-     * 切换到导航模式（高德地图悬浮窗模式）
-     */
-    private void switchToNavigationMode() {
-        if (currentNavMode == MODE_NAVIGATION) {
-            return;
-        }
-
-        if (navModeContainer != null && drivingModeContainer != null) {
-            navModeContainer.setVisibility(View.VISIBLE);
-            drivingModeContainer.setVisibility(View.GONE);
-
-            currentNavMode = MODE_NAVIGATION;
-        }
-    }
-
-    /**
-     * 启动高德地图导航
-     */
-    private void launchAmapNavigation() {
-        try {
-            PackageManager pm = getPackageManager();
-            
-            Intent intent = pm.getLaunchIntentForPackage(getMapPackage());
-
-            if (intent == null) {
-                intent = pm.getLaunchIntentForPackage(AMAP_STANDALONE_PACKAGE);
-            }
-            
-            if (intent != null) {
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(intent);
-                Log.d(TAG, "已启动高德地图");
-            } else {
-                Toast.makeText(this, "未找到高德地图应用", Toast.LENGTH_SHORT).show();
-                Log.w(TAG, "未找到高德地图应用");
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "启动高德地图失败: " + e.getMessage());
-            Toast.makeText(this, "启动高德地图失败", Toast.LENGTH_SHORT).show();
-        }
-    }
-    
-    /**
      * 初始化壁纸
      */
     private void initWallpaper() {
@@ -1673,14 +1590,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 更新风速图标，根据当前风速档位显示对应的图片
-     * 0 档为关闭状态，使用 ac_bar_wind_level_0_off_dark.png
+     * 更新风量档位显示：虚线中点亮前 windLevel 段
      */
     private void updateWindLevelIcon() {
-        String assetPath = windLevel == 0
-            ? "webui/img/navbar/ac_bar_wind_level_0_off_dark.png"
-            : String.format("webui/img/navbar/ac_bar_wind_level_%d_on.png", windLevel);
-        loadUiIcon(assetPath, imgWindLevel);
+        imgWindLevel.setLevel(windLevel);
     }
     
     /**
