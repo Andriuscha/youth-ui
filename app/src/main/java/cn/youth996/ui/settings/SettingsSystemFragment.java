@@ -375,18 +375,34 @@ public class SettingsSystemFragment extends Fragment {
     }
 
     /**
-     * 当前是否为默认桌面（HOME）
+     * 当前是否为默认桌面（HOME）。
+     *
+     * Android 10+ 默认桌面由 RoleManager 管理，优先查询角色归属；
+     * 仅当角色机制不可用时才回退到解析 HOME Intent。
      */
     private boolean isDefaultLauncher() {
         if (getContext() == null) return false;
+        Context context = requireContext();
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                android.app.role.RoleManager roleManager =
+                        (android.app.role.RoleManager) context.getSystemService(Context.ROLE_SERVICE);
+                if (roleManager != null && roleManager.isRoleAvailable(
+                        android.app.role.RoleManager.ROLE_HOME)) {
+                    return roleManager.isRoleHeld(android.app.role.RoleManager.ROLE_HOME);
+                }
+            }
+        } catch (Exception e) {
+            android.util.Log.w("SettingsSystemFragment", "查询 HOME 角色失败: " + e.getMessage());
+        }
         try {
             Intent homeIntent = new Intent(Intent.ACTION_MAIN);
             homeIntent.addCategory(Intent.CATEGORY_HOME);
-            ResolveInfo resolveInfo = requireContext().getPackageManager()
+            ResolveInfo resolveInfo = context.getPackageManager()
                     .resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY);
             return resolveInfo != null
                     && resolveInfo.activityInfo != null
-                    && requireContext().getPackageName().equals(resolveInfo.activityInfo.packageName);
+                    && context.getPackageName().equals(resolveInfo.activityInfo.packageName);
         } catch (Exception e) {
             return false;
         }
@@ -1437,10 +1453,16 @@ public class SettingsSystemFragment extends Fragment {
      */
     private void setAsHomeLauncher() {
         if (getContext() == null) return;
-        String component = requireContext().getPackageName() + "/" + MainActivity.class.getName();
+        String packageName = requireContext().getPackageName();
+        String component = packageName + "/" + MainActivity.class.getName();
 
         new AdbProtocolClient(requireContext(), "127.0.0.1", 5555)
-                .executeShellCommands(new String[]{"cmd package set-home-activity " + component},
+                .executeShellCommands(new String[]{
+                                // Android 10+ 默认桌面由 HOME 角色管理，优先申请角色
+                                "cmd role add-role-holder --user 0 android.app.role.HOME " + packageName,
+                                // 兼容旧机制：设置默认 HOME Activity
+                                "cmd package set-home-activity --user 0 " + component
+                        },
                         new AdbProtocolClient.AdbCallback() {
                             @Override
                             public void onConnectionSuccess() {}
@@ -1460,12 +1482,15 @@ public class SettingsSystemFragment extends Fragment {
                             private void stillNotDefaultHome() {
                                 new android.os.Handler(requireContext().getMainLooper())
                                         .postDelayed(() -> {
-                                            if (isDefaultLauncher()) {
+                                            boolean ok = isDefaultLauncher();
+                                            android.util.Log.i("SettingsSystemFragment",
+                                                    "设置默认桌面结果: " + ok);
+                                            if (ok) {
                                                 refreshPermissionSwitches();
                                             } else {
                                                 openHomeSettings();
                                             }
-                                        }, 600);
+                                        }, 1200);
                             }
 
                             @Override

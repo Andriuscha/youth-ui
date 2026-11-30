@@ -61,9 +61,14 @@
             android:theme="@style/Theme.YouthUI">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
+                <!-- BYD 车机 Home 键专用 action，参考第三方桌面注册方式 -->
+                <action android:name="shinco.intent.action.LAUNCHER" />
+                <action android:name="com.hk.LAUNCHER" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <!-- 车机识别“第三方桌面”的标记类别 -->
+                <category android:name="android.intent.category.HOME_ONLY" />
             </intent-filter>
         </activity>
 
