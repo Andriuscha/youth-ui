@@ -257,9 +257,6 @@ public class CardManager {
         ImageView imgAlbumCover = musicCard.findViewById(R.id.img_album_cover);
         TextView textSongTitle = musicCard.findViewById(R.id.text_song_title);
         TextView textSongArtist = musicCard.findViewById(R.id.text_song_artist);
-        ImageView btnPrevious = musicCard.findViewById(R.id.btn_previous);
-        ImageView btnPlayPause = musicCard.findViewById(R.id.btn_play_pause);
-        ImageView btnNext = musicCard.findViewById(R.id.btn_next);
         
         try {
             InputStream is = activity.getAssets().open("webui/img/widget/music_cover.jpg");
@@ -272,26 +269,7 @@ public class CardManager {
         
         textSongTitle.setText("演员");
         textSongArtist.setText("薛之谦");
-        
-        btnPrevious.setOnClickListener(v -> {
-            Toast.makeText(activity, "上一首", Toast.LENGTH_SHORT).show();
-        });
-        
-        btnPlayPause.setOnClickListener(v -> {
-            isPlaying = !isPlaying;
-            btnPlayPause.setImageResource(isPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
-        });
-        
-        btnNext.setOnClickListener(v -> {
-            Toast.makeText(activity, "下一首", Toast.LENGTH_SHORT).show();
-        });
-        
-        musicCard.setOnClickListener(v -> {
-            if (tryOpenCardPip(true)) {
-                return;
-            }
-            Toast.makeText(activity, "打开音乐应用", Toast.LENGTH_SHORT).show();
-        });
+        // 播放控制与卡片点击由 bindMusicCardControls() 统一绑定，这里不再设置占位逻辑
     }
     
     private void setupVehicleControlCard() {
@@ -338,8 +316,6 @@ public class CardManager {
             boolean isLocked = Boolean.TRUE.equals(imgLockUnlock.getTag());
             boolean targetLocked = !isLocked;
             // 不先切换图标：由车机回读的真实状态决定，避免控制失败时误导用户
-            Toast.makeText(activity, targetLocked ? "正在尝试上锁…" : "正在尝试解锁…",
-                    Toast.LENGTH_SHORT).show();
             if (doorLockClickListener != null) {
                 doorLockClickListener.onDoorLockClick(targetLocked);
             }
@@ -355,7 +331,6 @@ public class CardManager {
                         .setMessage("确定要打开后备箱吗？")
                         .setNegativeButton("取消", null)
                         .setPositiveButton("打开", (dialog, which) -> {
-                            Toast.makeText(activity, "正在打开后备箱…", Toast.LENGTH_SHORT).show();
                             if (trunkClickListener != null) {
                                 trunkClickListener.onTrunkClick(true);
                             }
@@ -364,7 +339,6 @@ public class CardManager {
                 return;
             }
             // 图标等车机返回成功后再切换，避免控制失败时误导
-            Toast.makeText(activity, "正在关闭后备箱…", Toast.LENGTH_SHORT).show();
             if (trunkClickListener != null) {
                 trunkClickListener.onTrunkClick(false);
             }
@@ -460,10 +434,6 @@ public class CardManager {
         setTireValue(textTireFr, -1f);
         setTireValue(textTireRl, -1f);
         setTireValue(textTireRr, -1f);
-        
-        tirePressureCard.setOnClickListener(v -> {
-            Toast.makeText(activity, "打开胎压详情", Toast.LENGTH_SHORT).show();
-        });
     }
     
     private void updateTirePressureColor(TextView textView, float pressure) {

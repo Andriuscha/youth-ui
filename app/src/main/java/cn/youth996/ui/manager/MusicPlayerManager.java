@@ -257,8 +257,6 @@ public class MusicPlayerManager {
                 
                 @Override
                 public void onNotificationServiceConnected() {
-
-                    Toast.makeText(activity, "已连接到通知服务", Toast.LENGTH_SHORT).show();
                 }
             });
             
@@ -688,7 +686,6 @@ public class MusicPlayerManager {
                 
                 @Override
                 public void onNotificationServiceConnected() {
-                    android.widget.Toast.makeText(activity, "已重新连接到通知服务", android.widget.Toast.LENGTH_SHORT).show();
                 }
             });
             

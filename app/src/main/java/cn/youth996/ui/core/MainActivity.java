@@ -997,32 +997,24 @@ public class MainActivity extends AppCompatActivity {
         btnPreviousCenter.setOnClickListener(v -> {
             if (musicPlayerManager.hasActiveMusic()) {
                 musicPlayerManager.previousTrack();
-            } else {
-                Toast.makeText(this, "上一首", Toast.LENGTH_SHORT).show();
             }
         });
         
         btnPlayPauseCenter.setOnClickListener(v -> {
             if (musicPlayerManager.hasActiveMusic()) {
                 musicPlayerManager.playPause();
-            } else {
-                Toast.makeText(this, "播放/暂停", Toast.LENGTH_SHORT).show();
             }
         });
         
         btnNextCenter.setOnClickListener(v -> {
             if (musicPlayerManager.hasActiveMusic()) {
                 musicPlayerManager.nextTrack();
-            } else {
-                Toast.makeText(this, "下一首", Toast.LENGTH_SHORT).show();
             }
         });
         
         musicPlayerCard.setOnClickListener(v -> {
             if (musicPlayerManager.hasActiveMusic()) {
                 musicPlayerManager.openMusicApp();
-            } else {
-                Toast.makeText(this, "打开音乐应用", Toast.LENGTH_SHORT).show();
             }
         });
     }
