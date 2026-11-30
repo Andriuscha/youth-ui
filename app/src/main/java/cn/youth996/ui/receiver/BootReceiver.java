@@ -11,6 +11,7 @@ import android.util.Log;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import cn.youth996.ui.adb.AdbAuthorizationKeeper;
 import cn.youth996.ui.core.MainActivity;
 import cn.youth996.ui.core.YouthAccessibilityService;
 import cn.youth996.ui.permission.PermissionManager;
@@ -55,6 +56,10 @@ public class BootReceiver extends BroadcastReceiver {
 
         setupStatusBar(context);
         launchMainActivity(context);
+
+        // 注册授权设置变化监听，并主动恢复 ADB / 通知监听 / 无障碍
+        AdbAuthorizationKeeper.startWatch(context);
+        AdbAuthorizationKeeper.restoreAfterBoot(context);
 
         if (!PermissionManager.AccessibilityHelper.isServiceRunning(context, YouthAccessibilityService.class)) {
             Log.d(TAG, "无障碍服务未运行，启动初始化...");
@@ -193,7 +198,7 @@ public class BootReceiver extends BroadcastReceiver {
             android.provider.Settings.Secure.putString(
                 context.getContentResolver(),
                 android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                serviceId
+                buildAccessibilityList(context, serviceId)
             );
 
             android.provider.Settings.Secure.putInt(
@@ -209,6 +214,46 @@ public class BootReceiver extends BroadcastReceiver {
         } catch (Exception e) {
             Log.e(TAG, "启用无障碍服务失败: " + e.getMessage());
             return false;
+        }
+    }
+
+    /** 在现有无障碍服务列表中追加本服务，避免覆盖其它无障碍服务 */
+    private String buildAccessibilityList(Context context, String serviceId) {
+        try {
+            String current = android.provider.Settings.Secure.getString(
+                context.getContentResolver(),
+                android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            );
+            if (current == null || current.trim().isEmpty()
+                    || "null".equalsIgnoreCase(current.trim())) {
+                return serviceId;
+            }
+            if (current.contains(serviceId)) {
+                return current;
+            }
+            return current + ":" + serviceId;
+        } catch (Exception e) {
+            return serviceId;
+        }
+    }
+
+    /** 在现有通知监听列表中追加本服务，避免覆盖其它监听器 */
+    private String buildNotificationListenerList(Context context, String listenerService) {
+        try {
+            String current = android.provider.Settings.Secure.getString(
+                context.getContentResolver(),
+                "enabled_notification_listeners"
+            );
+            if (current == null || current.trim().isEmpty()
+                    || "null".equalsIgnoreCase(current.trim())) {
+                return listenerService;
+            }
+            if (current.contains(listenerService)) {
+                return current;
+            }
+            return current + ":" + listenerService;
+        } catch (Exception e) {
+            return listenerService;
         }
     }
 
@@ -229,7 +274,7 @@ public class BootReceiver extends BroadcastReceiver {
                 android.provider.Settings.Secure.putString(
                     context.getContentResolver(),
                     android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                    serviceId
+                    buildAccessibilityList(context, serviceId)
                 );
                 Thread.sleep(300);
 
@@ -274,7 +319,7 @@ public class BootReceiver extends BroadcastReceiver {
                 android.provider.Settings.Secure.putString(
                     context.getContentResolver(),
                     android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                    serviceId
+                    buildAccessibilityList(context, serviceId)
                 );
                 Thread.sleep(300);
 
@@ -297,16 +342,19 @@ public class BootReceiver extends BroadcastReceiver {
 
             Log.e(TAG, "无障碍服务强制重启失败次数过多，可能需要手动检查");
 
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                try {
-                    Intent intent = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    context.startActivity(intent);
-                    Log.d(TAG, "已打开无障碍服务设置页面");
-                } catch (Exception e) {
-                    Log.e(TAG, "无法打开无障碍设置: " + e.getMessage());
-                }
-            }, 2000);
+            // 已记住 ADB 授权时，交给 AdbAuthorizationKeeper 后台重试，避免反复弹设置页
+            if (!AdbAuthorizationKeeper.isEnabled(context)) {
+                new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                    try {
+                        Intent intent = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        context.startActivity(intent);
+                        Log.d(TAG, "已打开无障碍服务设置页面");
+                    } catch (Exception e) {
+                        Log.e(TAG, "无法打开无障碍设置: " + e.getMessage());
+                    }
+                }, 2000);
+            }
 
         } catch (Exception e) {
             Log.e(TAG, "强制重启失败: " + e.getMessage());
@@ -346,21 +394,25 @@ public class BootReceiver extends BroadcastReceiver {
                     if (MediaNotificationListenerService.getInstance() != null) {
                         Log.i(TAG, "【通知监听器】✓ MediaNotificationListenerService 正在运行，权限应该已授予");
                     } else {
-                        Log.w(TAG, "【通知监听器】⚠️ ADB权限已设置，但服务未启动");
-                        Log.w(TAG, "【通知监听器】⚠️ 这可能是比亚迪系统限制，需要用户手动授权");
-                        
-                        new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                            try {
-                                Log.i(TAG, "【通知监听器】正在打开通知访问权限设置页面...");
-                                Intent intent = new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
-                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                                context.startActivity(intent);
-                                Log.i(TAG, "【通知监听器】✓ 已打开设置页面，请在列表中启用\"轻语桌面\"");
-                            } catch (Exception e) {
-                                Log.e(TAG, "【通知监听器】无法打开设置页面: " + e.getMessage());
-                                Log.e(TAG, "【通知监听器】请手动打开: 设置 > 应用 > 轻语桌面 > 通知访问权限");
-                            }
-                        }, 2000);
+                        if (AdbAuthorizationKeeper.isEnabled(context)) {
+                            Log.w(TAG, "【通知监听器】已记住 ADB 授权，交给后台恢复流程重试");
+                        } else {
+                            Log.w(TAG, "【通知监听器】⚠️ ADB权限已设置，但服务未启动");
+                            Log.w(TAG, "【通知监听器】⚠️ 这可能是比亚迪系统限制，需要用户手动授权");
+
+                            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                                try {
+                                    Log.i(TAG, "【通知监听器】正在打开通知访问权限设置页面...");
+                                    Intent intent = new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+                                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                    context.startActivity(intent);
+                                    Log.i(TAG, "【通知监听器】✓ 已打开设置页面，请在列表中启用\"轻语桌面\"");
+                                } catch (Exception e) {
+                                    Log.e(TAG, "【通知监听器】无法打开设置页面: " + e.getMessage());
+                                    Log.e(TAG, "【通知监听器】请手动打开: 设置 > 应用 > 轻语桌面 > 通知访问权限");
+                                }
+                            }, 2000);
+                        }
                     }
                 }
 
@@ -485,19 +537,12 @@ public class BootReceiver extends BroadcastReceiver {
 
     private boolean setupNotificationListenerRound2(Context context, String listenerService) {
         try {
-            Log.d(TAG, "【通知监听器-Round2】禁用后重新启用");
+            Log.d(TAG, "【通知监听器-Round2】重新写回监听器列表（保留其它监听器）");
 
             android.provider.Settings.Secure.putString(
                 context.getContentResolver(),
                 "enabled_notification_listeners",
-                ""
-            );
-            Thread.sleep(300);
-
-            android.provider.Settings.Secure.putString(
-                context.getContentResolver(),
-                "enabled_notification_listeners",
-                listenerService
+                buildNotificationListenerList(context, listenerService)
             );
             Thread.sleep(300);
 
@@ -531,7 +576,7 @@ public class BootReceiver extends BroadcastReceiver {
             android.provider.Settings.Secure.putString(
                 context.getContentResolver(),
                 "enabled_notification_listeners",
-                listenerService
+                buildNotificationListenerList(context, listenerService)
             );
             Thread.sleep(200);
 

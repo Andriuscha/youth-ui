@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
 import android.provider.Settings;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -302,6 +303,10 @@ public class SettingsSystemFragment extends Fragment {
         if (getContext() == null) return;
 
         boolean adbAuthorized = isAdbAuthorized();
+        if (adbAuthorized) {
+            // 只要检测到授权完整生效，就记住状态，供重启后自动恢复
+            cn.youth996.ui.adb.AdbAuthorizationKeeper.setEnabled(requireContext(), true);
+        }
         bindingPermissionSwitches = true;
         if (switchAdbAuthorized != null) {
             switchAdbAuthorized.setChecked(adbAuthorized);
@@ -401,6 +406,8 @@ public class SettingsSystemFragment extends Fragment {
 
     private void revokeAdbAuthorized() {
         if (getContext() == null) return;
+        // 先清除授权标记，避免撤销过程中“设置变化监听”又把权限重新写回
+        cn.youth996.ui.adb.AdbAuthorizationKeeper.setEnabled(requireContext(), false);
         String packageName = requireContext().getPackageName();
         new AdbProtocolClient(requireContext(), "127.0.0.1", 5555)
                 .revokePermissions(packageName, new AdbProtocolClient.AdbCallback() {
@@ -422,6 +429,8 @@ public class SettingsSystemFragment extends Fragment {
                         if (getActivity() == null) return;
                         saveAdbNotificationAuthorized(requireContext(), false);
                         saveAdbAccessibilityAuthorized(requireContext(), false);
+                        cn.youth996.ui.adb.AdbAuthorizationKeeper
+                                .setEnabled(requireContext(), false);
                         requireActivity().runOnUiThread(() ->
                                 showResultDialog("撤销完成", output));
                     }
@@ -536,7 +545,8 @@ public class SettingsSystemFragment extends Fragment {
                 if (bindingPermissionSwitches || getContext() == null) return;
                 if (isChecked) {
                     if (isAdbAuthorized()) return;
-                    showAdbPermissionDialog();
+                    // 静默授权：直接连接并授予权限，过程与错误只写日志
+                    executeAdbGrant();
                 } else {
                     confirmRevokeAdbAuthorized();
                 }
@@ -852,112 +862,58 @@ public class SettingsSystemFragment extends Fragment {
             .show();
     }
 
-    private void showAdbPermissionDialog() {
-        if (getContext() == null) return;
-
-        String packageName = requireContext().getPackageName();
-        String localIp = getLocalIpAddress();
-        
-        new android.app.AlertDialog.Builder(requireContext())
-            .setTitle("ADB授权")
-            .setMessage("选择授权方式：")
-            .setPositiveButton("自动执行授权", (dialog, which) -> executeAdbGrant())
-            .setNeutralButton("查看连接命令", (dialog, which) -> showAdbCommands(localIp, packageName))
-            .setNegativeButton("取消", (dialog, which) -> refreshPermissionSwitches())
-            .setOnCancelListener(dialog -> refreshPermissionSwitches())
-            .show();
-    }
-
-    private void showAdbCommands(String localIp, String packageName) {
-        String adbCommands = "【1. 设备连接】\n" +
-            "adb connect " + localIp + ":5555\n\n" +
-            "【2. 授予权限】\n" +
-            "adb shell appops set " + packageName + " WRITE_SETTINGS allow\n\n" +
-            "adb shell appops set " + packageName + " SYSTEM_ALERT_WINDOW allow\n\n" +
-            "adb shell appops set " + packageName + " GET_USAGE_STATS allow";
-
-        new android.app.AlertDialog.Builder(requireContext())
-            .setTitle("ADB命令")
-            .setMessage(adbCommands)
-            .setPositiveButton("复制连接命令", (dialog, which) -> {
-                copyToClipboard("adb connect " + localIp + ":5555");
-                Toast.makeText(requireContext(), "已复制", Toast.LENGTH_SHORT).show();
-            })
-            .setNegativeButton("关闭", null)
-            .show();
-    }
-
+    /**
+     * 静默授权：直接连接本机 ADB 并授予权限，不弹窗、不提示；
+     * 连接失败或授权异常只记录日志，并把开关恢复为真实状态。
+     */
     private void executeAdbGrant() {
         if (getContext() == null) return;
-        
+
         String packageName = requireContext().getPackageName();
-        // 本机 ADB 环回端口，比局域网 IP 更可靠
-        String deviceIp = "127.0.0.1";
-        
-        new android.app.AlertDialog.Builder(requireContext())
-            .setTitle("ADB协议授权")
-            .setMessage("将通过本机ADB端口直接授权：\n\n" +
-                       "车机地址: " + deviceIp + ":5555\n\n" +
-                       "请确保：\n" +
-                       "✓ 车机已开启ADB调试（5555端口）")
-            .setPositiveButton("开始连接", (dialog, which) -> {
-                Toast.makeText(requireContext(), "正在连接ADB服务...", Toast.LENGTH_SHORT).show();
-                
-                AdbProtocolClient adbClient = new AdbProtocolClient(requireContext(), deviceIp, 5555);
-                adbClient.connectAndGrantPermission(packageName, new AdbProtocolClient.AdbCallback() {
-                    @Override
-                    public void onConnectionSuccess() {
-                        requireActivity().runOnUiThread(() -> {
-                            Toast.makeText(requireContext(), "连接成功，正在授权...", Toast.LENGTH_SHORT).show();
-                        });
-                    }
-                    
-                    @Override
-                    public void onConnectionFailed(String error) {
-                        if (getActivity() == null) return;
-                        requireActivity().runOnUiThread(() -> {
-                            showResultDialog("连接失败", error
-                                    + "\n\n请确认车机已开启ADB调试（127.0.0.1:5555）。");
-                        });
-                    }
-                    
-                    @Override
-                    public void onCommandExecuted(boolean success, String output) {
-                        if (getActivity() == null) return;
-                        requireActivity().runOnUiThread(() ->
-                                showResultDialog(success ? "授权完成" : "授权结果", output));
-                    }
-                    
-                    @Override
-                    public void onPermissionGranted() {
-                        if (getActivity() == null) return;
-                        requireActivity().runOnUiThread(() -> {
-                            // 保存ADB授权标记，用于应用重启后恢复通知监听器与无障碍服务
-                            saveAdbNotificationAuthorized(requireContext(), true);
-                            saveAdbAccessibilityAuthorized(requireContext(), true);
+        Log.i("SettingsSystemFragment", "开始静默ADB授权");
+        AdbProtocolClient adbClient = new AdbProtocolClient(requireContext(), "127.0.0.1", 5555);
+        adbClient.connectAndGrantPermission(packageName, new AdbProtocolClient.AdbCallback() {
+            @Override
+            public void onConnectionSuccess() {
+                Log.i("SettingsSystemFragment", "ADB已连接，开始授权");
+            }
 
-                            refreshPermissionSwitches();
+            @Override
+            public void onConnectionFailed(String error) {
+                Log.e("SettingsSystemFragment", "ADB授权连接失败: " + error);
+                if (getActivity() == null) return;
+                requireActivity().runOnUiThread(() -> refreshPermissionSwitches());
+            }
 
-                            android.os.Handler mainHandler = new android.os.Handler(requireContext().getMainLooper());
-                            mainHandler.postDelayed(() -> {
-                                restartMusicListening();
-                            }, 2000);
-                        });
-                    }
+            @Override
+            public void onCommandExecuted(boolean success, String output) {
+                Log.i("SettingsSystemFragment", "ADB授权结果 success=" + success + "\n" + output);
+                if (getActivity() == null) return;
+                if (!success) {
+                    requireActivity().runOnUiThread(() -> refreshPermissionSwitches());
+                }
+            }
+
+            @Override
+            public void onPermissionGranted() {
+                Log.i("SettingsSystemFragment", "ADB授权完成");
+                if (getActivity() == null) return;
+                requireActivity().runOnUiThread(() -> {
+                    // 保存ADB授权标记，用于重启后自动恢复 ADB / 通知监听 / 无障碍
+                    saveAdbNotificationAuthorized(requireContext(), true);
+                    saveAdbAccessibilityAuthorized(requireContext(), true);
+                    cn.youth996.ui.adb.AdbAuthorizationKeeper
+                            .setEnabled(requireContext(), true);
+
+                    refreshPermissionSwitches();
+
+                    android.os.Handler mainHandler = new android.os.Handler(requireContext().getMainLooper());
+                    mainHandler.postDelayed(() -> {
+                        restartMusicListening();
+                    }, 2000);
                 });
-            })
-            .setNegativeButton("取消", (dialog, which) -> refreshPermissionSwitches())
-            .setOnCancelListener(dialog -> refreshPermissionSwitches())
-            .show();
-    }
-
-    private void copyToClipboard(String text) {
-        android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
-            requireContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-        android.content.ClipData clip = android.content.ClipData.newPlainText("ADB", text);
-        if (clipboard != null) {
-            clipboard.setPrimaryClip(clip);
-        }
+            }
+        });
     }
 
     // ==================== 悬浮地图窗口自定义 ====================
@@ -1443,33 +1399,6 @@ public class SettingsSystemFragment extends Fragment {
         });
     }
 
-    private String getLocalIpAddress() {
-        try {
-            java.net.NetworkInterface networkInterface = null;
-            java.util.Enumeration<java.net.NetworkInterface> interfaces = java.net.NetworkInterface.getNetworkInterfaces();
-            
-            while (interfaces.hasMoreElements()) {
-                networkInterface = interfaces.nextElement();
-                java.util.Enumeration<java.net.InetAddress> addresses = networkInterface.getInetAddresses();
-                
-                while (addresses.hasMoreElements()) {
-                    java.net.InetAddress inetAddress = addresses.nextElement();
-                    if (!inetAddress.isLoopbackAddress()) {
-                        String ip = inetAddress.getHostAddress();
-                        if (ip != null && ip.length() > 0 && !ip.contains(":")) {
-                            if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")) {
-                                return ip;
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return "192.168.1.100";
-    }
-    
     /**
      * 重新启动音乐监听
      * ADB 权限授予后调用

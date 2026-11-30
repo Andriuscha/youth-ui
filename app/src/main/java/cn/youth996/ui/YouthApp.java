@@ -7,6 +7,7 @@ import android.util.Log;
 
 import androidx.annotation.NonNull;
 
+import cn.youth996.ui.adb.AdbAuthorizationKeeper;
 import cn.youth996.ui.core.FloatingWindowManager;
 import cn.youth996.ui.core.MainActivity;
 import cn.youth996.ui.manager.ThemeManager;
@@ -61,5 +62,9 @@ public class YouthApp extends Application {
         super.onCreate();
         ThemeManager.applyNightMode(this);
         registerActivityLifecycleCallbacks(lifecycleCallbacks);
+        // 注册授权设置变化监听（系统清掉通知监听/无障碍时自动恢复）
+        AdbAuthorizationKeeper.startWatch(this);
+        // 进程启动时若记住过 ADB 授权，在后台检查并恢复（不阻塞启动）
+        AdbAuthorizationKeeper.restoreAfterBoot(this);
     }
 }
