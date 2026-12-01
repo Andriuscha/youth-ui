@@ -8,51 +8,51 @@
     <!-- 弹窗主体：与设置弹窗一致的深色圆角面板 -->
     <LinearLayout
         android:id="@+id/drawer_container"
-        android:layout_width="800dp"
-        android:layout_height="350dp"
+        android:layout_width="960dp"
+        android:layout_height="500dp"
         android:layout_gravity="center"
         android:background="@drawable/dialog_background_rounded"
         android:orientation="vertical"
-        android:padding="20dp"
+        android:padding="24dp"
         android:clickable="true"
         android:focusable="true">
 
         <!-- 标题栏 -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="56dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginBottom="8dp">
+            android:layout_marginBottom="10dp">
 
             <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="所有应用"
-                android:textSize="18sp"
+                android:textSize="22sp"
                 android:textColor="@color/dark_tech_text"
                 android:fontFamily="sans-serif-medium" />
 
             <EditText
                 android:id="@+id/search_box"
-                android:layout_width="220dp"
-                android:layout_height="40dp"
+                android:layout_width="280dp"
+                android:layout_height="48dp"
                 android:background="@drawable/search_box_dark"
                 android:hint="搜索应用"
                 android:textColor="@color/dark_tech_text"
                 android:textColorHint="@color/app_drawer_hint_night"
-                android:textSize="13sp"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
+                android:textSize="15sp"
+                android:paddingStart="18dp"
+                android:paddingEnd="18dp"
                 android:gravity="center_vertical"
                 android:inputType="text"
                 android:maxLines="1" />
 
             <ImageButton
                 android:id="@+id/home_button"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
                 android:layout_marginStart="12dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@android:drawable/ic_menu_revert"
@@ -61,8 +61,8 @@
 
             <ImageButton
                 android:id="@+id/close_button"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
                 android:layout_marginStart="4dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@android:drawable/ic_menu_close_clear_cancel"

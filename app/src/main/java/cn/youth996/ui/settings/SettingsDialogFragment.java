@@ -86,8 +86,8 @@ public class SettingsDialogFragment extends DialogFragment {
         Dialog dialog = getDialog();
         if (dialog != null && dialog.getWindow() != null) {
             dialog.getWindow().setLayout(
-                dpToPx(800),
-                dpToPx(350)
+                dpToPx(960),
+                dpToPx(460)
             );
         }
         // 弹窗显示 → 暂停悬浮地图（避免被遮挡）

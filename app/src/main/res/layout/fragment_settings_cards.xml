@@ -26,7 +26,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="卡片管理"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_accent"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -43,7 +43,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="显示桌面卡片"
-                    android:textSize="15sp"
+                    android:textSize="17sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/dark_tech_text" />
 
@@ -65,7 +65,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="可用卡片"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_accent"
                 android:textStyle="bold"
                 android:paddingTop="16dp"
@@ -87,7 +87,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="已启用卡片"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_accent"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -108,7 +108,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="卡片样式"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_accent"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -125,7 +125,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="卡片圆角"
-                    android:textSize="15sp"
+                    android:textSize="17sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/dark_tech_text" />
 
@@ -151,7 +151,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="卡片透明度"
-                    android:textSize="15sp"
+                    android:textSize="17sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/dark_tech_text" />
 
@@ -177,7 +177,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="显示卡片阴影"
-                    android:textSize="15sp"
+                    android:textSize="17sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/dark_tech_text" />
 

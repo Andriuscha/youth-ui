@@ -35,7 +35,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Youth桌面"
-                android:textSize="20sp"
+                android:textSize="24sp"
                 android:textColor="@color/dark_tech_text"
                 android:textStyle="bold"
                 android:gravity="center"
@@ -47,7 +47,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="版本 1.0.0"
-                android:textSize="13sp"
+                android:textSize="15sp"
                 android:textColor="@color/dark_tech_text_secondary"
                 android:gravity="center"
                 android:paddingBottom="24dp" />
@@ -63,7 +63,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="应用介绍"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_accent"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -72,7 +72,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Youth桌面是一款基于Android平台开发的现代化车机桌面系统。参考叁迪UI桌面的设计风格，为用户提供流畅、美观、实用的桌面体验。"
-                android:textSize="13sp"
+                android:textSize="15sp"
                 android:textColor="@color/dark_tech_text_secondary"
                 android:lineSpacingExtra="4dp"
                 android:paddingBottom="24dp" />
@@ -88,7 +88,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="功能特点"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_accent"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -111,7 +111,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="桌面图标网格布局"
-                    android:textSize="13sp"
+                    android:textSize="15sp"
                     android:textColor="@color/dark_tech_text" />
             </LinearLayout>
 
@@ -133,7 +133,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="应用抽屉快速访问"
-                    android:textSize="13sp"
+                    android:textSize="15sp"
                     android:textColor="@color/dark_tech_text" />
             </LinearLayout>
 
@@ -155,7 +155,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="多主题切换和壁纸设置"
-                    android:textSize="13sp"
+                    android:textSize="15sp"
                     android:textColor="@color/dark_tech_text" />
             </LinearLayout>
 
@@ -177,7 +177,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="空调控制面板"
-                    android:textSize="13sp"
+                    android:textSize="15sp"
                     android:textColor="@color/dark_tech_text" />
             </LinearLayout>
 
@@ -199,7 +199,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="车机风格界面设计"
-                    android:textSize="13sp"
+                    android:textSize="15sp"
                     android:textColor="@color/dark_tech_text" />
             </LinearLayout>
 
@@ -214,7 +214,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="联系与支持"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_accent"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -224,7 +224,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="40dp"
                 android:text="意见反馈"
-                android:textSize="13sp"
+                android:textSize="15sp"
                 android:textColor="@color/dark_tech_text"
                 android:background="@drawable/button_background_dark"
                 android:layout_marginBottom="10dp" />
@@ -234,7 +234,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="40dp"
                 android:text="给我们评分"
-                android:textSize="13sp"
+                android:textSize="15sp"
                 android:textColor="@color/dark_tech_text"
                 android:background="@drawable/button_background_dark"
                 android:layout_marginBottom="10dp" />
@@ -244,7 +244,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="40dp"
                 android:text="隐私政策"
-                android:textSize="13sp"
+                android:textSize="15sp"
                 android:textColor="@color/dark_tech_text"
                 android:background="@drawable/button_background_dark" />
 
@@ -259,7 +259,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="© 2024 Youth Desktop Team"
-                android:textSize="11sp"
+                android:textSize="13sp"
                 android:textColor="@color/dark_tech_text_secondary"
                 android:gravity="center" />
 

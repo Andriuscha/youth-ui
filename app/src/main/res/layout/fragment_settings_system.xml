@@ -27,7 +27,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="初始化设置"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_accent"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -51,7 +51,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="ADB授权"
-                        android:textSize="15sp"
+                        android:textSize="17sp"
                         android:fontFamily="sans-serif-medium"
                         android:textColor="@color/dark_tech_text" />
 
@@ -60,7 +60,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="未授权，开启开关自动授权"
-                        android:textSize="12sp"
+                        android:textSize="14sp"
                         android:textColor="@color/dark_tech_text_secondary"
                         android:layout_marginTop="4dp" />
                 </LinearLayout>
@@ -97,7 +97,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="注册为桌面应用"
-                        android:textSize="15sp"
+                        android:textSize="17sp"
                         android:fontFamily="sans-serif-medium"
                         android:textColor="@color/dark_tech_text" />
 
@@ -106,7 +106,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="未设为默认桌面"
-                        android:textSize="12sp"
+                        android:textSize="14sp"
                         android:textColor="@color/dark_tech_text_secondary"
                         android:layout_marginTop="4dp" />
                 </LinearLayout>
@@ -130,7 +130,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="地图设置"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_accent"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -164,7 +164,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="默认地图"
-                        android:textSize="15sp"
+                        android:textSize="17sp"
                         android:fontFamily="sans-serif-medium"
                         android:textColor="@color/dark_tech_text" />
 
@@ -172,7 +172,7 @@
                         android:id="@+id/text_float_map_package"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:textSize="12sp"
+                        android:textSize="14sp"
                         android:textColor="@color/dark_tech_text_secondary"
                         android:layout_marginTop="4dp" />
                 </LinearLayout>
@@ -207,7 +207,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="地图画中画模式"
-                        android:textSize="15sp"
+                        android:textSize="17sp"
                         android:fontFamily="sans-serif-medium"
                         android:textColor="@color/dark_tech_text" />
 
@@ -215,7 +215,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="开启后在地图卡片位置显示地图画中画"
-                        android:textSize="12sp"
+                        android:textSize="14sp"
                         android:textColor="@color/dark_tech_text_secondary"
                         android:layout_marginTop="4dp" />
                 </LinearLayout>
@@ -256,7 +256,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="地图画中画窗口自定义"
-                        android:textSize="15sp"
+                        android:textSize="17sp"
                         android:fontFamily="sans-serif-medium"
                         android:textColor="@color/dark_tech_text" />
 
@@ -264,7 +264,7 @@
                         android:id="@+id/text_map_pip_custom_status"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:textSize="12sp"
+                        android:textSize="14sp"
                         android:textColor="@color/dark_tech_text_secondary"
                         android:layout_marginTop="4dp" />
                 </LinearLayout>
@@ -303,7 +303,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="悬浮地图窗口自定义"
-                        android:textSize="15sp"
+                        android:textSize="17sp"
                         android:fontFamily="sans-serif-medium"
                         android:textColor="@color/dark_tech_text" />
 
@@ -311,7 +311,7 @@
                         android:id="@+id/text_map_float_custom_status"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:textSize="12sp"
+                        android:textSize="14sp"
                         android:textColor="@color/dark_tech_text_secondary"
                         android:layout_marginTop="4dp" />
                 </LinearLayout>
@@ -334,7 +334,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="音乐设置"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_accent"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -368,7 +368,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="默认音乐"
-                        android:textSize="15sp"
+                        android:textSize="17sp"
                         android:fontFamily="sans-serif-medium"
                         android:textColor="@color/dark_tech_text" />
 
@@ -376,7 +376,7 @@
                         android:id="@+id/text_music_package"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:textSize="12sp"
+                        android:textSize="14sp"
                         android:textColor="@color/dark_tech_text_secondary"
                         android:layout_marginTop="4dp" />
                 </LinearLayout>
@@ -411,7 +411,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="音乐画中画模式"
-                        android:textSize="15sp"
+                        android:textSize="17sp"
                         android:fontFamily="sans-serif-medium"
                         android:textColor="@color/dark_tech_text" />
 
@@ -419,7 +419,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="开启后隐藏音乐卡片，用同位置的画中画窗口替代"
-                        android:textSize="12sp"
+                        android:textSize="14sp"
                         android:textColor="@color/dark_tech_text_secondary"
                         android:layout_marginTop="4dp" />
                 </LinearLayout>
@@ -460,7 +460,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="音乐画中画窗口自定义"
-                        android:textSize="15sp"
+                        android:textSize="17sp"
                         android:fontFamily="sans-serif-medium"
                         android:textColor="@color/dark_tech_text" />
 
@@ -468,7 +468,7 @@
                         android:id="@+id/text_music_pip_custom_status"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:textSize="12sp"
+                        android:textSize="14sp"
                         android:textColor="@color/dark_tech_text_secondary"
                         android:layout_marginTop="4dp" />
                 </LinearLayout>
@@ -507,7 +507,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="音乐卡片窗口自定义"
-                        android:textSize="15sp"
+                        android:textSize="17sp"
                         android:fontFamily="sans-serif-medium"
                         android:textColor="@color/dark_tech_text" />
 
@@ -515,7 +515,7 @@
                         android:id="@+id/text_music_card_custom_status"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:textSize="12sp"
+                        android:textSize="14sp"
                         android:textColor="@color/dark_tech_text_secondary"
                         android:layout_marginTop="4dp" />
                 </LinearLayout>
@@ -538,7 +538,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="显示设置"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_accent"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -555,7 +555,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="状态栏"
-                    android:textSize="15sp"
+                    android:textSize="17sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/dark_tech_text" />
 
@@ -579,7 +579,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="导航栏"
-                    android:textSize="15sp"
+                    android:textSize="17sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/dark_tech_text" />
 
@@ -603,7 +603,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="屏幕常亮"
-                    android:textSize="15sp"
+                    android:textSize="17sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/dark_tech_text" />
 
@@ -626,7 +626,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="布局设置"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_accent"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -635,7 +635,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="布局模式"
-                android:textSize="15sp"
+                android:textSize="17sp"
                 android:fontFamily="sans-serif-medium"
                 android:textColor="@color/dark_tech_text" />
 
@@ -652,7 +652,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="二栏布局"
-                    android:textSize="14sp"
+                    android:textSize="16sp"
                     android:textColor="@color/settings_tab_text"
                     android:button="@null"
                     android:background="@drawable/radio_button_selector_dark"
@@ -666,7 +666,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="三栏布局"
-                    android:textSize="14sp"
+                    android:textSize="16sp"
                     android:textColor="@color/settings_tab_text"
                     android:button="@null"
                     android:background="@drawable/radio_button_selector_dark"
@@ -679,7 +679,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="二栏：左侧地图 + 右侧音乐；三栏：地图缩窄到左栏，中间栏再开一个画中画应用"
-                android:textSize="12sp"
+                android:textSize="14sp"
                 android:textColor="@color/dark_tech_text_secondary"
                 android:layout_marginTop="8dp" />
 
@@ -701,7 +701,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="第三栏内容"
-                    android:textSize="15sp"
+                    android:textSize="17sp"
                     android:fontFamily="sans-serif-medium"
                     android:textColor="@color/dark_tech_text"
                     android:paddingTop="12dp" />
@@ -719,7 +719,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="应用画中画"
-                        android:textSize="14sp"
+                        android:textSize="16sp"
                         android:textColor="@color/settings_tab_text"
                         android:button="@null"
                         android:background="@drawable/radio_button_selector_dark"
@@ -733,7 +733,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="手机投屏"
-                        android:textSize="14sp"
+                        android:textSize="16sp"
                         android:textColor="@color/settings_tab_text"
                         android:button="@null"
                         android:background="@drawable/radio_button_selector_dark"
@@ -747,7 +747,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:textSize="12sp"
+                    android:textSize="14sp"
                     android:textColor="@color/dark_tech_text_secondary"
                     android:visibility="gone" />
 
@@ -779,7 +779,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="第三栏应用"
-                            android:textSize="15sp"
+                            android:textSize="17sp"
                             android:fontFamily="sans-serif-medium"
                             android:textColor="@color/dark_tech_text" />
 
@@ -788,7 +788,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="未选择"
-                            android:textSize="12sp"
+                            android:textSize="14sp"
                             android:textColor="@color/dark_tech_text_secondary"
                             android:layout_marginTop="4dp" />
                     </LinearLayout>
@@ -818,7 +818,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="第三栏画中画模式"
-                        android:textSize="15sp"
+                        android:textSize="17sp"
                         android:fontFamily="sans-serif-medium"
                         android:textColor="@color/dark_tech_text" />
 

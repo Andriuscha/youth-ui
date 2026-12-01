@@ -26,7 +26,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="当前壁纸"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_text"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -51,7 +51,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="选择壁纸"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_text"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -73,7 +73,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="主题模式"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_text"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -96,7 +96,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="浅色"
-                        android:textSize="13sp"
+                        android:textSize="15sp"
                         android:textColor="@color/theme_mode_text"
                         android:button="@null"
                         android:background="@drawable/radio_button_selector_dark"
@@ -110,7 +110,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="跟随系统"
-                        android:textSize="13sp"
+                        android:textSize="15sp"
                         android:textColor="@color/theme_mode_text"
                         android:button="@null"
                         android:background="@drawable/radio_button_selector_dark"
@@ -125,7 +125,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="深色"
-                        android:textSize="13sp"
+                        android:textSize="15sp"
                         android:textColor="@color/theme_mode_text"
                         android:button="@null"
                         android:background="@drawable/radio_button_selector_dark"
@@ -146,7 +146,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="壁纸来源"
-                android:textSize="14sp"
+                android:textSize="16sp"
                 android:textColor="@color/dark_tech_text"
                 android:textStyle="bold"
                 android:paddingBottom="12dp" />
@@ -162,7 +162,7 @@
                     android:layout_height="40dp"
                     android:layout_weight="1"
                     android:text="默认壁纸"
-                    android:textSize="13sp"
+                    android:textSize="15sp"
                     android:textColor="@color/dark_tech_text"
                     android:background="@drawable/button_background_dark"
                     android:layout_marginEnd="4dp" />
@@ -173,7 +173,7 @@
                     android:layout_height="40dp"
                     android:layout_weight="1"
                     android:text="相册壁纸"
-                    android:textSize="13sp"
+                    android:textSize="15sp"
                     android:textColor="@color/dark_tech_text"
                     android:background="@drawable/button_background_dark"
                     android:layout_marginStart="4dp"
@@ -185,7 +185,7 @@
                     android:layout_height="40dp"
                     android:layout_weight="1"
                     android:text="Bing 壁纸"
-                    android:textSize="13sp"
+                    android:textSize="15sp"
                     android:textColor="@color/dark_tech_text"
                     android:background="@drawable/button_background_dark"
                     android:layout_marginStart="4dp" />
@@ -213,7 +213,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="自动轮播（时间：秒）"
-                    android:textSize="14sp"
+                    android:textSize="16sp"
                     android:textColor="@color/dark_tech_text" />
 
                 <include
