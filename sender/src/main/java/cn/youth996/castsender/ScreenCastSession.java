@@ -6,6 +6,7 @@ import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
 import android.media.projection.MediaProjection;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -37,9 +38,17 @@ public class ScreenCastSession {
     /** 采集画面长边上限：车机端全屏显示足够清晰，同时控制手机编码压力 */
     private static final int MAX_LONG_SIDE = 1600;
     private static final int DPI = 160;
-    private static final int FRAME_RATE = 30;
-    private static final int BIT_RATE = 4_000_000;
+    /** 基准帧率与码率：用户调整帧率时按比例换算码率 */
+    private static final int BASE_FRAME_RATE = 30;
+    private static final int BASE_BIT_RATE = 4_000_000;
+    private static final int MIN_BIT_RATE = 1_500_000;
+    private static final int MAX_BIT_RATE = 8_000_000;
     private static final int I_FRAME_INTERVAL = 2;
+
+    /** 画面填充方式：完整显示 / 铺满裁切 / 拉伸铺满 */
+    public static final int FILL_FIT = 0;
+    public static final int FILL_CROP = 1;
+    public static final int FILL_STRETCH = 2;
 
     public interface Listener {
         void onState(String text);
@@ -48,6 +57,13 @@ public class ScreenCastSession {
     private final MediaProjection projection;
     private final String host;
     private final Listener listener;
+
+    /** 编码帧率，由用户选择 */
+    private final int frameRate;
+    /** 车机端显示比例（宽/高），0 表示跟随手机原始比例 */
+    private volatile float displayAspect;
+    /** 车机端填充方式，见 FILL_* 常量 */
+    private volatile int fillMode;
 
     /** 按手机实际屏幕比例采集，车机端才能完整显示整个手机屏幕 */
     private final int captureWidth;
@@ -68,9 +84,13 @@ public class ScreenCastSession {
 
     private byte[] codecConfig;
 
-    public ScreenCastSession(MediaProjection projection, String host, Listener listener) {
+    public ScreenCastSession(MediaProjection projection, String host, int frameRate,
+                             float displayAspect, int fillMode, Listener listener) {
         this.projection = projection;
         this.host = host;
+        this.frameRate = frameRate > 0 ? frameRate : BASE_FRAME_RATE;
+        this.displayAspect = displayAspect;
+        this.fillMode = fillMode;
         this.listener = listener;
         DisplayMetrics metrics = Resources.getSystem().getDisplayMetrics();
         int shortSide = Math.min(metrics.widthPixels, metrics.heightPixels);
@@ -85,11 +105,36 @@ public class ScreenCastSession {
     }
 
     /**
+     * 投屏过程中实时调整车机端画面比例与填充方式（无需重新建立连接）
+     */
+    public void updateDisplayConfig(float aspect, int mode) {
+        this.displayAspect = aspect;
+        this.fillMode = mode;
+        try {
+            synchronized (this) {
+                if (out != null) {
+                    sendControl(buildDisplayJson());
+                }
+            }
+        } catch (IOException e) {
+            Log.w(TAG, "下发画面配置失败: " + e.getMessage());
+        }
+    }
+
+    /**
      * H.264 要求宽高为偶数，避免编码器拒绝或裁切
      */
     private static int toEvenSize(int value) {
         int even = value & ~1;
         return Math.max(2, even);
+    }
+
+    /**
+     * 帧率越高分配越多码率，避免高帧率下画面发糊
+     */
+    private int computeBitRate() {
+        int bitRate = (int) ((long) BASE_BIT_RATE * frameRate / BASE_FRAME_RATE);
+        return Math.max(MIN_BIT_RATE, Math.min(MAX_BIT_RATE, bitRate));
     }
 
     public void start() {
@@ -136,9 +181,17 @@ public class ScreenCastSession {
         socket = s;
         out = new DataOutputStream(s.getOutputStream());
         in = new DataInputStream(s.getInputStream());
-        // 告知车机解码分辨率（与手机屏幕同比例，纵向画面也原样呈现）
-        sendControl("{\"width\":" + captureWidth + ",\"height\":" + captureHeight + ",\"rotation\":0}");
+        // 告知车机解码分辨率与画面显示配置（纵向画面也原样呈现）
+        sendControl(buildDisplayJson());
         startControlReader();
+    }
+
+    /**
+     * 画面配置随每个连接下发一次，车机据此决定缩放方式
+     */
+    private String buildDisplayJson() {
+        return "{\"width\":" + captureWidth + ",\"height\":" + captureHeight
+                + ",\"rotation\":0,\"aspect\":" + displayAspect + ",\"mode\":" + fillMode + "}";
     }
 
     private void runEncoder() throws IOException {
@@ -146,9 +199,13 @@ public class ScreenCastSession {
         MediaFormat format = MediaFormat.createVideoFormat("video/avc", captureWidth, captureHeight);
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        format.setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE);
-        format.setInteger(MediaFormat.KEY_FRAME_RATE, FRAME_RATE);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, computeBitRate());
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, frameRate);
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL);
+        // Android 10 起支持让 Surface 输入的编码器按上限丢帧，帧率设置才能真正生效
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            format.setInteger(MediaFormat.KEY_MAX_FPS_TO_ENCODER, frameRate);
+        }
         encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
         Surface surface = encoder.createInputSurface();
         encoder.start();

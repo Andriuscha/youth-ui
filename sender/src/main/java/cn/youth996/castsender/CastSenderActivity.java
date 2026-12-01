@@ -11,8 +11,11 @@ import android.content.pm.PackageManager;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -28,12 +31,34 @@ public class CastSenderActivity extends Activity {
 
     private static final String PREFS_NAME = "cast_sender";
     private static final String KEY_LAST_HOST = "last_host";
+    private static final String KEY_FRAME_RATE = "frame_rate";
+    private static final String KEY_ASPECT = "aspect";
+    private static final String KEY_FILL_MODE = "fill_mode";
+
+    /** 可选帧率 */
+    private static final int[] FRAME_RATES = {15, 24, 30, 45, 60};
+    private static final String[] FRAME_RATE_LABELS = {"15 帧", "24 帧", "30 帧", "45 帧", "60 帧"};
+
+    /** 车机端画面比例，0 表示跟随手机原始比例 */
+    private static final float[] ASPECT_VALUES = {0f, 16f / 9f, 4f / 3f, 1f, 21f / 9f};
+    private static final String[] ASPECT_LABELS =
+            {"自动（跟随手机）", "16:9", "4:3", "1:1", "21:9"};
+
+    /** 车机端填充方式，与 ScreenCastSession.FILL_* 对应 */
+    private static final int[] FILL_VALUES = {
+            ScreenCastSession.FILL_FIT, ScreenCastSession.FILL_CROP,
+            ScreenCastSession.FILL_STRETCH};
+    private static final String[] FILL_LABELS =
+            {"完整显示（留黑边）", "铺满（裁切边缘）", "拉伸铺满（变形）"};
 
     private EditText editHost;
     private Button btnStart;
     private Button btnStop;
     private TextView textState;
     private TextView textLocalIp;
+    private Spinner spinnerFps;
+    private Spinner spinnerAspect;
+    private Spinner spinnerFill;
 
     private BroadcastReceiver stateReceiver;
     private boolean casting;
@@ -48,13 +73,98 @@ public class CastSenderActivity extends Activity {
         btnStop = findViewById(R.id.btn_stop);
         textState = findViewById(R.id.text_state);
         textLocalIp = findViewById(R.id.text_local_ip);
+        spinnerFps = findViewById(R.id.spinner_fps);
+        spinnerAspect = findViewById(R.id.spinner_aspect);
+        spinnerFill = findViewById(R.id.spinner_fill);
 
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         editHost.setText(prefs.getString(KEY_LAST_HOST, ""));
+        setupSpinners(prefs);
 
         btnStart.setOnClickListener(v -> startCast());
         btnStop.setOnClickListener(v -> stopCast());
         updateButtons();
+    }
+
+    /**
+     * 初始化帧率 / 画面比例 / 显示方式选择，并持久化用户偏好
+     */
+    private void setupSpinners(SharedPreferences prefs) {
+        bindSpinner(spinnerFps, FRAME_RATE_LABELS);
+        bindSpinner(spinnerAspect, ASPECT_LABELS);
+        bindSpinner(spinnerFill, FILL_LABELS);
+
+        spinnerFps.setSelection(indexOf(FRAME_RATES, prefs.getInt(KEY_FRAME_RATE, 30)));
+        spinnerAspect.setSelection(indexOf(ASPECT_VALUES, prefs.getFloat(KEY_ASPECT, 0f)));
+        spinnerFill.setSelection(indexOf(FILL_VALUES,
+                prefs.getInt(KEY_FILL_MODE, ScreenCastSession.FILL_FIT)));
+
+        spinnerFps.setOnItemSelectedListener(new SimpleSelectListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, android.view.View view,
+                                       int position, long id) {
+                prefs.edit().putInt(KEY_FRAME_RATE, FRAME_RATES[position]).apply();
+            }
+        });
+        spinnerAspect.setOnItemSelectedListener(new SimpleSelectListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, android.view.View view,
+                                       int position, long id) {
+                prefs.edit().putFloat(KEY_ASPECT, ASPECT_VALUES[position]).apply();
+                applyDisplayConfigLive();
+            }
+        });
+        spinnerFill.setOnItemSelectedListener(new SimpleSelectListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, android.view.View view,
+                                       int position, long id) {
+                prefs.edit().putInt(KEY_FILL_MODE, FILL_VALUES[position]).apply();
+                applyDisplayConfigLive();
+            }
+        });
+    }
+
+    private void bindSpinner(Spinner spinner, String[] labels) {
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+    }
+
+    /**
+     * 投屏中修改比例/填充方式时立即通知车机，无需重连
+     */
+    private void applyDisplayConfigLive() {
+        if (!casting) {
+            return;
+        }
+        CastService.updateDisplayConfig(
+                ASPECT_VALUES[spinnerAspect.getSelectedItemPosition()],
+                FILL_VALUES[spinnerFill.getSelectedItemPosition()]);
+    }
+
+    private abstract static class SimpleSelectListener implements AdapterView.OnItemSelectedListener {
+        @Override
+        public void onNothingSelected(AdapterView<?> parent) {
+        }
+    }
+
+    private static int indexOf(int[] values, int value) {
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == value) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    private static int indexOf(float[] values, float value) {
+        for (int i = 0; i < values.length; i++) {
+            if (Math.abs(values[i] - value) < 0.001f) {
+                return i;
+            }
+        }
+        return 0;
     }
 
     private void startCast() {
@@ -95,7 +205,10 @@ public class CastSenderActivity extends Activity {
             return;
         }
         String host = normalizeHost(editHost.getText().toString());
-        CastService.start(this, resultCode, data, host);
+        CastService.start(this, resultCode, data, host,
+                FRAME_RATES[spinnerFps.getSelectedItemPosition()],
+                ASPECT_VALUES[spinnerAspect.getSelectedItemPosition()],
+                FILL_VALUES[spinnerFill.getSelectedItemPosition()]);
         casting = true;
         updateButtons();
         textState.setText("正在启动投屏…");
@@ -112,6 +225,8 @@ public class CastSenderActivity extends Activity {
         btnStart.setEnabled(!casting);
         btnStop.setEnabled(casting);
         editHost.setEnabled(!casting);
+        // 帧率需要重建编码器，投屏中不可改；比例/填充方式支持实时调整
+        spinnerFps.setEnabled(!casting);
     }
 
     @Override

@@ -25,24 +25,45 @@ public class CastService extends Service {
     static final String EXTRA_RESULT_CODE = "result_code";
     static final String EXTRA_RESULT_DATA = "result_data";
     static final String EXTRA_HOST = "host";
+    static final String EXTRA_FRAME_RATE = "frame_rate";
+    static final String EXTRA_ASPECT = "aspect";
+    static final String EXTRA_FILL_MODE = "fill_mode";
 
     private static final String CHANNEL_ID = "cast_sender";
     private static final int NOTIFICATION_ID = 7010;
 
+    /** 当前运行中的服务实例，用于投屏过程中实时调整画面配置 */
+    private static volatile CastService sActive;
+
     private MediaProjection projection;
     private ScreenCastSession session;
 
-    static void start(Context context, int resultCode, Intent resultData, String host) {
+    static void start(Context context, int resultCode, Intent resultData, String host,
+                      int frameRate, float aspect, int fillMode) {
         Intent intent = new Intent(context, CastService.class);
         intent.putExtra(EXTRA_RESULT_CODE, resultCode);
         intent.putExtra(EXTRA_RESULT_DATA, resultData);
         intent.putExtra(EXTRA_HOST, host);
+        intent.putExtra(EXTRA_FRAME_RATE, frameRate);
+        intent.putExtra(EXTRA_ASPECT, aspect);
+        intent.putExtra(EXTRA_FILL_MODE, fillMode);
         context.startForegroundService(intent);
+    }
+
+    /**
+     * 投屏中调整画面比例/填充方式，实时下发给车机
+     */
+    static void updateDisplayConfig(float aspect, int fillMode) {
+        CastService service = sActive;
+        if (service != null && service.session != null) {
+            service.session.updateDisplayConfig(aspect, fillMode);
+        }
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
+        sActive = this;
         createChannel();
         Notification.Builder builder;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -77,6 +98,9 @@ public class CastService extends Service {
         int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
         Intent resultData = intent.getParcelableExtra(EXTRA_RESULT_DATA);
         String host = intent.getStringExtra(EXTRA_HOST);
+        int frameRate = intent.getIntExtra(EXTRA_FRAME_RATE, 30);
+        float aspect = intent.getFloatExtra(EXTRA_ASPECT, 0f);
+        int fillMode = intent.getIntExtra(EXTRA_FILL_MODE, ScreenCastSession.FILL_FIT);
         if (resultData == null || host == null || host.isEmpty()) {
             broadcast("缺少投屏参数");
             stopSelf();
@@ -98,7 +122,7 @@ public class CastService extends Service {
                 stopSelf();
             }
         }, null);
-        session = new ScreenCastSession(projection, host, this::broadcast);
+        session = new ScreenCastSession(projection, host, frameRate, aspect, fillMode, this::broadcast);
         session.start();
         broadcast("正在连接 " + host + ":" + ScreenCastSession.PORT);
         return START_NOT_STICKY;
@@ -106,6 +130,9 @@ public class CastService extends Service {
 
     @Override
     public void onDestroy() {
+        if (sActive == this) {
+            sActive = null;
+        }
         if (session != null) {
             session.stop();
             session = null;

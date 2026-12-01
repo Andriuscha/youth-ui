@@ -63,9 +63,20 @@ public final class CastDisplayManager {
     private int height;
     private int videoWidth = 1280;
     private int videoHeight = 720;
+    /** 手机端下发的目标宽高比，0 表示跟随视频原始比例 */
+    private float displayAspect;
+    /** 0=完整显示 1=铺满裁切 2=拉伸铺满 */
+    private int fillMode;
     /** 非全屏时的卡片位置与尺寸，用于退出全屏还原 */
     private final int[] normalRect = new int[4];
     private boolean fullscreen;
+
+    private final CastReceiverManager.DisplayConfigListener displayConfigListener =
+            (aspectRatio, mode) -> {
+                displayAspect = aspectRatio;
+                fillMode = mode;
+                applyAspect();
+            };
 
     private final CastReceiverManager.Listener stateListener = (state, info) -> {
         if (card == null) {
@@ -215,6 +226,9 @@ public final class CastDisplayManager {
                 }
             });
             CastReceiverManager.get().setListener(stateListener);
+            CastReceiverManager.get().setDisplayConfigListener(displayConfigListener);
+            displayAspect = CastReceiverManager.get().getDisplayAspect();
+            fillMode = CastReceiverManager.get().getFillMode();
             setStatus("启动中");
             showHint("等待手机投屏", "正在启动投屏服务…");
             if (textureView.getSurfaceTexture() != null) {
@@ -424,6 +438,7 @@ public final class CastDisplayManager {
             CastReceiverService.stop(appContext);
         }
         CastReceiverManager.get().setListener(null);
+        CastReceiverManager.get().setDisplayConfigListener(null);
         Log.i(TAG, "投屏卡片已关闭");
     }
 
@@ -476,8 +491,10 @@ public final class CastDisplayManager {
     }
 
     /**
-     * 按视频宽高比缩放画面：
-     * 卡片模式等比缩放居中（可能留黑边）；全屏模式裁切放大铺满，不留黑边
+     * 按手机端下发的比例与填充方式缩放画面：
+     * 比例可覆盖手机原始宽高比（例如手机竖屏内容按 4:3 显示，画面更宽、黑边更少）；
+     * 填充方式决定完整显示（可能留黑边）/ 铺满裁切 / 拉伸铺满。
+     * 全屏时默认采用铺满，保持原有全屏观感。
      */
     private void applyAspect() {
         if (textureView == null) {
@@ -488,12 +505,37 @@ public final class CastDisplayManager {
         if (viewWidth <= 0 || viewHeight <= 0 || videoWidth <= 0 || videoHeight <= 0) {
             return;
         }
-        float scaleX = viewWidth / (float) videoWidth;
-        float scaleY = viewHeight / (float) videoHeight;
-        float scale = fullscreen ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY);
+        float videoAspect = videoWidth / (float) videoHeight;
+        float targetAspect = displayAspect > 0f ? displayAspect : videoAspect;
+        int mode = fillMode;
+        if (fullscreen && mode == 0) {
+            mode = 1;
+        }
+
+        float scaleX;
+        float scaleY;
+        if (mode == 2) {
+            // 拉伸铺满：直接铺满整个画面区域
+            scaleX = 1f;
+            scaleY = 1f;
+        } else {
+            // 先把视频映射到目标比例的矩形，再按适应/裁切计算缩放
+            float boxWidth = videoWidth;
+            float boxHeight = videoHeight;
+            if (targetAspect > videoAspect) {
+                boxWidth = videoHeight * targetAspect;
+            } else if (targetAspect < videoAspect) {
+                boxHeight = videoWidth / targetAspect;
+            }
+            float fitX = viewWidth / boxWidth;
+            float fitY = viewHeight / boxHeight;
+            float scale = mode == 1 ? Math.max(fitX, fitY) : Math.min(fitX, fitY);
+            scaleX = boxWidth * scale / viewWidth;
+            scaleY = boxHeight * scale / viewHeight;
+        }
+
         Matrix matrix = new Matrix();
-        matrix.setScale(scale * videoWidth / viewWidth, scale * videoHeight / viewHeight,
-                viewWidth / 2f, viewHeight / 2f);
+        matrix.setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f);
         textureView.setTransform(matrix);
     }
 

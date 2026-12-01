@@ -41,6 +41,77 @@
         android:textSize="16sp"
         android:singleLine="true" />
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="80dp"
+            android:layout_height="wrap_content"
+            android:text="帧率"
+            android:textColor="#333333"
+            android:textSize="15sp" />
+
+        <Spinner
+            android:id="@+id/spinner_fps"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="80dp"
+            android:layout_height="wrap_content"
+            android:text="画面比例"
+            android:textColor="#333333"
+            android:textSize="15sp" />
+
+        <Spinner
+            android:id="@+id/spinner_aspect"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="80dp"
+            android:layout_height="wrap_content"
+            android:text="显示方式"
+            android:textColor="#333333"
+            android:textSize="15sp" />
+
+        <Spinner
+            android:id="@+id/spinner_fill"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1" />
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="画面比例/显示方式可投屏中实时调整；帧率修改后需重新开始投屏生效。"
+        android:textColor="#999999"
+        android:textSize="12sp" />
+
     <Button
         android:id="@+id/btn_start"
         android:layout_width="match_parent"

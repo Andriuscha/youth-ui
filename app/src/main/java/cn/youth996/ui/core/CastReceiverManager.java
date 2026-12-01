@@ -51,6 +51,15 @@ public final class CastReceiverManager {
         void onCastStateChanged(int state, String info);
     }
 
+    /** 画面显示配置回调（手机端调整比例/填充方式时触发） */
+    public interface DisplayConfigListener {
+        /**
+         * @param aspectRatio 目标宽高比，0 表示跟随手机原始比例
+         * @param fillMode    0=完整显示 1=铺满裁切 2=拉伸铺满
+         */
+        void onDisplayConfigChanged(float aspectRatio, int fillMode);
+    }
+
     public static final int STATE_IDLE = 0;
     public static final int STATE_LISTENING = 1;
     public static final int STATE_CONNECTED = 2;
@@ -74,6 +83,7 @@ public final class CastReceiverManager {
     private final Object lock = new Object();
 
     private Listener listener;
+    private DisplayConfigListener displayConfigListener;
     private Context appContext;
 
     private volatile boolean running;
@@ -92,6 +102,10 @@ public final class CastReceiverManager {
     private byte[] pps;
     private int videoWidth = 1280;
     private int videoHeight = 720;
+    /** 车机端显示比例（宽/高），0 表示跟随视频原始比例 */
+    private float displayAspect;
+    /** 0=完整显示 1=铺满裁切 2=拉伸铺满 */
+    private int fillMode;
     private boolean keyframeRequested;
 
     private CastReceiverManager() {
@@ -99,6 +113,18 @@ public final class CastReceiverManager {
 
     public void setListener(Listener listener) {
         this.listener = listener;
+    }
+
+    public void setDisplayConfigListener(DisplayConfigListener listener) {
+        this.displayConfigListener = listener;
+    }
+
+    public float getDisplayAspect() {
+        return displayAspect;
+    }
+
+    public int getFillMode() {
+        return fillMode;
     }
 
     /**
@@ -138,6 +164,8 @@ public final class CastReceiverManager {
             sps = null;
             pps = null;
             keyframeRequested = false;
+            displayAspect = 0f;
+            fillMode = 0;
         }
         notifyState(STATE_IDLE, "");
         Log.i(TAG, "投屏接收已停止");
@@ -374,14 +402,31 @@ public final class CastReceiverManager {
             JSONObject json = new JSONObject(new String(payload, "UTF-8"));
             int width = json.optInt("width", videoWidth);
             int height = json.optInt("height", videoHeight);
-            boolean changed = width > 0 && height > 0
+            float aspect = (float) json.optDouble("aspect", displayAspect);
+            int mode = json.optInt("mode", fillMode);
+            if (Float.isNaN(aspect) || Float.isInfinite(aspect) || aspect < 0f || aspect > 10f) {
+                aspect = displayAspect;
+            }
+            if (mode < 0) {
+                mode = 0;
+            } else if (mode > 2) {
+                mode = 2;
+            }
+            boolean resolutionChanged = width > 0 && height > 0
                     && (width != videoWidth || height != videoHeight);
+            boolean layoutChanged;
             synchronized (lock) {
                 videoWidth = width > 0 ? width : videoWidth;
                 videoHeight = height > 0 ? height : videoHeight;
-                if (changed) {
+                layoutChanged = Math.abs(aspect - displayAspect) > 0.001f || mode != fillMode;
+                displayAspect = aspect;
+                fillMode = mode;
+                if (resolutionChanged) {
                     notifyState(STATE_CONNECTED, "分辨率 " + videoWidth + "x" + videoHeight);
                 }
+            }
+            if (layoutChanged) {
+                notifyDisplayConfig(aspect, mode);
             }
             Log.i(TAG, "控制指令: " + json);
         } catch (Exception e) {
@@ -564,6 +609,19 @@ public final class CastReceiverManager {
             Listener current = listener;
             if (current != null) {
                 current.onCastStateChanged(state, info);
+            }
+        });
+    }
+
+    private void notifyDisplayConfig(float aspectRatio, int mode) {
+        DisplayConfigListener target = displayConfigListener;
+        if (target == null) {
+            return;
+        }
+        main.post(() -> {
+            DisplayConfigListener current = displayConfigListener;
+            if (current != null) {
+                current.onDisplayConfigChanged(aspectRatio, mode);
             }
         });
     }
