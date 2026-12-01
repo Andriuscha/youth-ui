@@ -466,21 +466,31 @@ public class SettingsSystemFragment extends Fragment {
         }
     }
 
+    /**
+     * 状态栏 / 导航栏开关同时控制桌面内与其它应用上方的全局悬浮栏：
+     * 保存开关状态并同步悬浮窗服务。
+     */
+    private void applyBarSwitch(boolean isChecked, String key) {
+        if (prefs == null || getContext() == null) {
+            return;
+        }
+        prefs.edit().putBoolean(key, isChecked).apply();
+        cn.youth996.ui.service.GlobalBarService.sync(requireContext());
+        if (isChecked && !Settings.canDrawOverlays(requireContext())) {
+            Toast.makeText(requireContext(), "已开启；未授权悬浮窗，其他应用上方暂时不显示",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void setupListeners() {
         if (switchShowStatusbar != null) {
-            switchShowStatusbar.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                if (prefs != null) {
-                    prefs.edit().putBoolean(KEY_SHOW_STATUSBAR, isChecked).apply();
-                }
-            });
+            switchShowStatusbar.setOnCheckedChangeListener((buttonView, isChecked) ->
+                    applyBarSwitch(isChecked, KEY_SHOW_STATUSBAR));
         }
 
         if (switchShowNavbar != null) {
-            switchShowNavbar.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                if (prefs != null) {
-                    prefs.edit().putBoolean(KEY_SHOW_NAVBAR, isChecked).apply();
-                }
-            });
+            switchShowNavbar.setOnCheckedChangeListener((buttonView, isChecked) ->
+                    applyBarSwitch(isChecked, KEY_SHOW_NAVBAR));
         }
 
         if (switchKeepScreenOn != null) {

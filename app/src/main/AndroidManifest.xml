@@ -11,11 +11,13 @@
     <uses-permission android:name="android.permission.BYDAUTO_SETTING_COMMON"/>
     <uses-permission android:name="android.permission.BYDAUTO_TYRE_COMMON"/>
     <uses-permission android:name="android.permission.BYDAUTO_DOOR_LOCK_COMMON"/>
+    <uses-permission android:name="android.permission.BYDAUTO_INSTRUMENT_COMMON"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
@@ -125,6 +127,16 @@
             android:name="cn.youth996.ui.service.CastReceiverService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- 全局状态栏 / 全局导航栏（悬浮于其它应用之上） -->
+        <service
+            android:name="cn.youth996.ui.service.GlobalBarService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="global status bar and navigation bar overlay" />
+        </service>
 
         <receiver
             android:name="cn.youth996.ui.receiver.BootReceiver"

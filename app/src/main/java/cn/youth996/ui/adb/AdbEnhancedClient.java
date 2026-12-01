@@ -220,7 +220,8 @@ public class AdbEnhancedClient {
             "android.permission.GET_TASKS",
             "android.permission.BYDAUTO_SETTING_COMMON",
             "android.permission.BYDAUTO_TYRE_COMMON",
-            "android.permission.BYDAUTO_DOOR_LOCK_COMMON"
+            "android.permission.BYDAUTO_DOOR_LOCK_COMMON",
+            "android.permission.BYDAUTO_INSTRUMENT_COMMON"
         };
 
         for (String permission : permissions) {

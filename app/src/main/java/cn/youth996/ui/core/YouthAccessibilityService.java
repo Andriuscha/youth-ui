@@ -48,6 +48,12 @@ public class YouthAccessibilityService extends AccessibilityService {
         YouthAccessibilityService service = instance;
         return service != null && service.performGlobalAction(GLOBAL_ACTION_RECENTS);
     }
+
+    /** 全局返回（供全局导航栏使用） */
+    public static boolean performBack() {
+        YouthAccessibilityService service = instance;
+        return service != null && service.performGlobalAction(GLOBAL_ACTION_BACK);
+    }
     
     public void setOnAppChangeListener(OnAppChangeListener listener) {
         this.appChangeListener = listener;

@@ -61,6 +61,7 @@ import java.util.Set;
 
 import cn.youth996.ui.R;
 import cn.youth996.ui.carcontrol.AcCoreBridge;
+import cn.youth996.ui.carcontrol.CarSdkHelper;
 import cn.youth996.ui.manager.CardManager;
 import cn.youth996.ui.manager.MusicPlayerManager;
 import cn.youth996.ui.manager.NotificationMonitor;
@@ -91,6 +92,7 @@ public class MainActivity extends AppCompatActivity {
     // ==================== 视图组件声明 ====================
     private FrameLayout desktopContainer;
     private LinearLayout statusBar;
+    private LinearLayout navButtonGroup;
     private LinearLayout taskbar;
     private GridLayout iconGrid;
     private LinearLayout homeButton;
@@ -171,6 +173,8 @@ public class MainActivity extends AppCompatActivity {
     private boolean is4gSignalOn = true;
     private boolean isDrivingRecorderOn = false;
     private boolean isDrivingRecorderKnown = false;
+    /** 是否已尝试过直读 SDK（BYD SDK 每次查询都会打日志，只在拿不到推送到时读一次） */
+    private boolean dvrDirectReadTried = false;
     // 用户点击锁车按钮后，短时间内保留手动显示的状态
     private long doorLockOverrideUntil = 0L;
     
@@ -812,6 +816,7 @@ public class MainActivity extends AppCompatActivity {
         desktopMainLayout = findViewById(R.id.desktop_main_layout);
         centerArea = findViewById(R.id.center_area);
         statusBar = findViewById(R.id.status_bar);
+        navButtonGroup = findViewById(R.id.nav_button_group);
         taskbar = findViewById(R.id.taskbar);
 
         homeButton = findViewById(R.id.btn_home);
@@ -2381,9 +2386,15 @@ public class MainActivity extends AppCompatActivity {
                 batteryView.setRange(state.fuelRange);
             }
         }
-        // 行车记录仪状态（来自车机），变化时才重新加载图标
-        if (state.dvr >= 0) {
-            boolean recording = state.dvr != 0;
+        // 行车记录仪状态：优先用车机每秒钟推送的 dvr；
+        // 只有拿不到推送值时直读一次 SDK（BYD SDK 每次查询都会打印日志，不能放在每秒轮询里）
+        int dvr = state.dvr;
+        if (dvr < 0 && !dvrDirectReadTried) {
+            dvrDirectReadTried = true;
+            dvr = CarSdkHelper.readDrivingRecorder(this);
+        }
+        if (dvr >= 0) {
+            boolean recording = dvr != 0;
             if (!isDrivingRecorderKnown || recording != isDrivingRecorderOn) {
                 isDrivingRecorderOn = recording;
                 isDrivingRecorderKnown = true;
@@ -2636,9 +2647,29 @@ public class MainActivity extends AppCompatActivity {
         cn.youth996.ui.manager.ThemeManager.notifyWallpaperChanged(this);
     }
 
+    /** 按显示设置里的开关显隐桌面状态栏与导航按钮 */
+    private void applyBarVisibilitySettings() {
+        android.content.SharedPreferences prefs =
+                getSharedPreferences("system_settings", Context.MODE_PRIVATE);
+        boolean showStatus = prefs.getBoolean("show_statusbar", true);
+        boolean showNav = prefs.getBoolean("show_navbar", true);
+        if (statusBar != null) {
+            statusBar.setVisibility(showStatus ? View.VISIBLE : View.GONE);
+        }
+        if (navButtonGroup != null) {
+            // 用 INVISIBLE 保持 taskbar 左右区域布局平衡
+            navButtonGroup.setVisibility(showNav ? View.VISIBLE : View.INVISIBLE);
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        // 显示设置里的「状态栏 / 导航栏」同时控制桌面内与全局悬浮栏
+        applyBarVisibilitySettings();
+        // 桌面前台时隐藏全局栏；同时确保开关已开启时服务在运行
+        cn.youth996.ui.service.GlobalBarService.setDesktopForeground(true);
+        cn.youth996.ui.service.GlobalBarService.sync(this);
         hideSystemUI();
         updateTimeDisplay();
         startVehicleStatePolling();
@@ -2656,6 +2687,8 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        // 离开桌面（切到其它应用）时显示全局状态栏/导航栏
+        cn.youth996.ui.service.GlobalBarService.setDesktopForeground(false);
         wallpaperRotateHandler.removeCallbacks(wallpaperRotateTask);
         stopVehicleStatePolling();
         // 切换到其他应用时，自动隐藏悬浮地图（保留用户开启状态，回桌面会自动恢复）

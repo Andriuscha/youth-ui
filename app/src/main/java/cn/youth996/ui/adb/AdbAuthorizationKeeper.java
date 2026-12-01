@@ -54,6 +54,9 @@ public final class AdbAuthorizationKeeper {
     private static final int MAX_ROUNDS = 12;
     private static final long ROUND_INTERVAL_MS = 10000L;
     private static final long FIRST_DELAY_MS = 12000L;
+    /** 权限集合版本：新增权限时 +1，升级后自动补授权一次 */
+    private static final int PERMISSION_SET_VERSION = 2;
+    private static final String KEY_PERMISSION_VERSION = "adb_permission_version";
 
     private static final AtomicBoolean restoring = new AtomicBoolean(false);
     private static final AtomicBoolean watcherRegistered = new AtomicBoolean(false);
@@ -250,6 +253,15 @@ public final class AdbAuthorizationKeeper {
         new Thread(() -> {
             try {
                 Thread.sleep(firstDelayMs);
+                // 新增了 BYD 权限时，先完整授权一次，确保新权限被授予
+                if (prefs(appContext).getInt(KEY_PERMISSION_VERSION, 0) < PERMISSION_SET_VERSION) {
+                    Log.i(TAG, "检测到权限集合升级，执行一次完整授权");
+                    if (grantViaAdb(appContext)) {
+                        prefs(appContext).edit()
+                                .putInt(KEY_PERMISSION_VERSION, PERMISSION_SET_VERSION)
+                                .apply();
+                    }
+                }
                 for (int round = 1; round <= MAX_ROUNDS; round++) {
                     if (isFullyRestored(appContext)) {
                         Log.i(TAG, "✓ ADB 授权已全部恢复（第 " + round + " 轮检查）");

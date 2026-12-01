@@ -38,4 +38,7 @@ dependencies {
     
     // ADB 库 - tananaev/adblib
     implementation 'com.github.tananaev:adblib:1.3'
+
+    // BYD 隐藏接口编译桩（仅编译期使用，不打包进 APK）
+    compileOnly files('libs/byd-stub.jar')
 }

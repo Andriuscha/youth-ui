@@ -52,6 +52,9 @@
     <color name="settings_switch_thumb_off">#FFB0B8C4</color>
 
     <color name="taskbar_background">#E3F2FD</color>
+    <!-- 全局悬浮任务栏底色：比桌面内更实，保证覆盖其他应用时清晰可辨 -->
+    <color name="taskbar_overlay_night">#F01A1A2E</color>
+    <color name="taskbar_overlay_light">#F2E8F2F7</color>
     <color name="taskbar_icon_tint">#1976D2</color>
     <color name="statusbar_background">#EAF4FB</color>
     <color name="statusbar_text">#1A1A1A</color>

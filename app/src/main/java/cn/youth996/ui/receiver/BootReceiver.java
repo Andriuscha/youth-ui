@@ -15,6 +15,7 @@ import cn.youth996.ui.adb.AdbAuthorizationKeeper;
 import cn.youth996.ui.core.MainActivity;
 import cn.youth996.ui.core.YouthAccessibilityService;
 import cn.youth996.ui.permission.PermissionManager;
+import cn.youth996.ui.service.GlobalBarService;
 import cn.youth996.ui.service.MediaNotificationListenerService;
 
 public class BootReceiver extends BroadcastReceiver {
@@ -56,6 +57,8 @@ public class BootReceiver extends BroadcastReceiver {
 
         setupStatusBar(context);
         launchMainActivity(context);
+        // 恢复全局状态栏/导航栏开关
+        GlobalBarService.sync(context);
 
         // 注册授权设置变化监听，并主动恢复 ADB / 通知监听 / 无障碍
         AdbAuthorizationKeeper.startWatch(context);
