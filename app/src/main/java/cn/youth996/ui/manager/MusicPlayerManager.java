@@ -52,6 +52,9 @@ public class MusicPlayerManager {
     private int lastRenderedLineCount = -1;
     /** 歌词区域最多显示的行数（含当前行），避免超大卡片铺满 */
     private static final int LYRIC_LINE_MAX = 9;
+    /** 歌词字号：当前行 / 上下行（sp） */
+    private static final int LYRIC_CURRENT_SIZE_SP = 20;
+    private static final int LYRIC_NEIGHBOR_SIZE_SP = 15;
     private ImageView btnPlayPause;
     private Bitmap btnPlayBitmap;
     private Bitmap btnPauseBitmap;
@@ -374,15 +377,15 @@ public class MusicPlayerManager {
 
     /**
      * 根据歌词区域到控制按钮之间的实际可用高度，计算能显示多少行
-     * （当前行 17sp，其余行 13sp），默认 3 行。
+     * （当前行 20sp，其余行 15sp），默认 3 行。
      */
     private int computeLyricLineCount() {
         int available = computeAvailableLyricHeight();
         if (available <= 0) {
             return 3;
         }
-        int currentH = measureLyricLineHeight(17, 4);
-        int neighborH = measureLyricLineHeight(13, 0);
+        int currentH = measureLyricLineHeight(LYRIC_CURRENT_SIZE_SP, 4);
+        int neighborH = measureLyricLineHeight(LYRIC_NEIGHBOR_SIZE_SP, 0);
         if (currentH <= 0 || neighborH <= 0) {
             return 3;
         }
@@ -451,21 +454,32 @@ public class MusicPlayerManager {
             tv.setEllipsize(TextUtils.TruncateAt.END);
 
             if (idx == currentLyricIndex) {
-                // 当前行：17sp + accent 色 + 粗体
-                tv.setTextSize(17);
+                // 当前行：20sp + accent 色 + 粗体
+                tv.setTextSize(LYRIC_CURRENT_SIZE_SP);
                 tv.setTextColor(accentColor);
                 tv.setTypeface(mediumTypeface);
                 tv.setAlpha(1.0f);
+                applyLyricShadow(tv, 0x40000000);
                 int padding = dpToPx(4);
                 tv.setPadding(0, padding, 0, padding);
             } else {
-                // 上下行：13sp + 淡色
-                tv.setTextSize(13);
+                // 上下行：15sp + 淡色（不透明度提高，保证在模糊背景上可读）
+                tv.setTextSize(LYRIC_NEIGHBOR_SIZE_SP);
                 tv.setTextColor(secondaryColor);
-                tv.setAlpha(0.7f);
+                tv.setAlpha(0.9f);
+                applyLyricShadow(tv, 0x33000000);
             }
             lyricsContainer.addView(tv);
         }
+    }
+
+    /**
+     * 歌词文字加投影：封面模糊背景明暗不一，投影可保证歌词清晰可读
+     * （API 28 以下硬件加速会忽略文字投影，这里对歌词行启用软件层）
+     */
+    private void applyLyricShadow(TextView tv, int shadowColor) {
+        tv.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        tv.setShadowLayer(3f, 0f, 1f, shadowColor);
     }
 
     private int dpToPx(int dp) {
