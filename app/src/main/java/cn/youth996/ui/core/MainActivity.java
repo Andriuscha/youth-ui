@@ -2678,6 +2678,8 @@ public class MainActivity extends AppCompatActivity {
         
         // 回到桌面时，如果用户开启了悬浮地图，自动恢复显示
         cn.youth996.ui.core.FloatingWindowManager.resumeAmapFloatMap(this);
+        // 画中画地图/音乐：重新绑定画面，并把被系统挪回主屏的应用任务拉回虚拟屏
+        PipDisplayManager.get().resumeAll(this);
         
         handler.postDelayed(() -> {
             checkNotificationPermissionOnResume();
@@ -2693,6 +2695,14 @@ public class MainActivity extends AppCompatActivity {
         stopVehicleStatePolling();
         // 切换到其他应用时，自动隐藏悬浮地图（保留用户开启状态，回桌面会自动恢复）
         cn.youth996.ui.core.FloatingWindowManager.pauseAmapFloatMap(this);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // 桌面完全不可见时才暂停画中画画面输出。
+        // 应用抽屉等透明 Activity 只触发 onPause，画中画仍需保持可见。
+        PipDisplayManager.get().pauseAll(this);
     }
     
     /**
@@ -2752,7 +2762,8 @@ public class MainActivity extends AppCompatActivity {
             unregisterReceiver(wallpaperReceiver);
             wallpaperReceiver = null;
         }
-        PipDisplayManager.get().releaseAll();
+        // 只有仍是当前宿主时才释放，避免旧实例销毁误杀新实例重建的画中画
+        PipDisplayManager.get().detach(this);
         CastDisplayManager.get().hide();
         stopVehicleStatePolling();
         if (handler != null && timeUpdateRunnable != null) {

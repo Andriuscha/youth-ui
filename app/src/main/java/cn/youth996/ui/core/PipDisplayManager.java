@@ -30,6 +30,7 @@ import java.io.InputStream;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -76,6 +77,15 @@ public final class PipDisplayManager {
     private static final int MIN_WIDTH_DP = 240;
     private static final int MIN_HEIGHT_DP = 160;
 
+    /**
+     * 画中画卡片标题栏高度（dp），必须与 layout_pip_card.xml 中
+     * pip_card_header 的 36dp 保持一致。
+     *
+     * 虚拟屏只承载标题栏下方的画面区域；如果按整张卡片高度创建虚拟屏，
+     * 应用画面会比 TextureView 高出一个标题栏，右下角内容会被裁掉。
+     */
+    private static final int PIP_HEADER_DP = 36;
+
     private static final String TOUCH_JAR_ASSET = "pip_touch_server.jar";
     private static final String TOUCH_JAR_REMOTE = "/data/local/tmp/pip_touch_server.jar";
     private static final String TOUCH_LOG_REMOTE = "/data/local/tmp/pip_touch.log";
@@ -117,12 +127,93 @@ public final class PipDisplayManager {
             return;
         }
         if (host != null && host != activity) {
-            releaseAllInternal(false);
+            // 桌面 Activity 重建时不能直接释放虚拟屏：一旦释放，屏内应用任务会被系统
+            // 挪回主屏并全屏盖住桌面。这里保留虚拟屏与应用任务，只把卡片迁移到新窗口。
+            rebindToHost(activity, overlay);
+            return;
         }
         host = activity;
         layer = overlay;
         layerOwned = false;
         appContext = activity.getApplicationContext();
+    }
+
+    /**
+     * 桌面 Activity 重建：保留虚拟屏与屏内应用任务，仅重建画中画卡片
+     */
+    private void rebindToHost(Activity activity, FrameLayout overlay) {
+        Log.i(TAG, "桌面重建，迁移画中画窗口");
+        List<Session> visibleSessions = new ArrayList<>();
+        for (Session session : sessions.values()) {
+            if (session.card != null) {
+                visibleSessions.add(session);
+            }
+            if (session.card != null && session.card.getParent() instanceof ViewGroup) {
+                ((ViewGroup) session.card.getParent()).removeView(session.card);
+            }
+            session.card = null;
+            session.textureView = null;
+            detachSurface(session);
+        }
+        host = activity;
+        layer = overlay;
+        layerOwned = false;
+        appContext = activity.getApplicationContext();
+        if (layer == null) {
+            return;
+        }
+        for (Session session : visibleSessions) {
+            if (session.display != null) {
+                createCard(session);
+                // 新窗口建立后同步一次虚拟屏尺寸，保证画面与卡片一致
+                resizeDisplay(session);
+            }
+        }
+    }
+
+    /**
+     * 桌面 Activity 销毁：只有当前宿主仍是它时才释放资源，
+     * 避免旧实例销毁时误杀新实例刚重建的画中画窗口
+     */
+    public void detach(Activity activity) {
+        if (host == activity) {
+            releaseAll();
+        }
+    }
+
+    /**
+     * 桌面回到前台：重新绑定画面，并把可能被系统挪回主屏的应用任务拉回虚拟屏
+     * （对应悬浮地图 resumeAmapFloatMap 的恢复逻辑）
+     */
+    public void resumeAll(Activity activity) {
+        if (activity == null || host != activity) {
+            return;
+        }
+        for (Session session : new ArrayList<>(sessions.values())) {
+            if (session.card == null) {
+                continue;
+            }
+            attachSurface(session);
+            // 回桌面时强制把虚拟屏与画面缓冲同步到卡片当前尺寸，
+            // 防止系统在后台重置虚拟屏后画面尺寸与卡片不一致
+            resizeDisplay(session);
+            ensureOnDisplay(session);
+        }
+    }
+
+    /**
+     * 桌面退到后台：暂停画面输出（对应悬浮地图 pauseAmapFloatMap 的隐藏逻辑），
+     * 虚拟屏与应用任务保持存活，回到桌面可立即恢复
+     */
+    public void pauseAll(Activity activity) {
+        if (activity == null || host != activity) {
+            return;
+        }
+        for (Session session : new ArrayList<>(sessions.values())) {
+            if (session.card != null) {
+                detachSurface(session);
+            }
+        }
     }
 
     /**
@@ -187,6 +278,9 @@ public final class PipDisplayManager {
                 applyExplicitBounds(existing, x, y, width, height);
             }
             layer.bringChildToFront(existing.card);
+            // 任务可能被系统挪回主屏（例如桌面重建后），重新绑定画面并拉回虚拟屏
+            attachSurface(existing);
+            ensureOnDisplay(existing);
             return true;
         }
 
@@ -328,9 +422,11 @@ public final class PipDisplayManager {
         try {
             DisplayManager displayManager =
                     (DisplayManager) host.getSystemService(Context.DISPLAY_SERVICE);
+            int width = Math.max(1, session.width);
+            int height = contentHeight(session);
             VirtualDisplay display = displayManager.createVirtualDisplay(
                     "youth_pip_" + session.packageName,
-                    session.width, session.height, session.dpi,
+                    width, height, session.dpi,
                     null, VIRTUAL_DISPLAY_FLAGS);
             if (display == null || display.getDisplay() == null) {
                 Log.e(TAG, "创建虚拟屏失败");
@@ -340,7 +436,8 @@ public final class PipDisplayManager {
             session.display = display;
             session.displayId = display.getDisplay().getDisplayId();
             Log.i(TAG, "虚拟屏已创建: display=" + session.displayId
-                    + " " + session.width + "x" + session.height);
+                    + " 卡片=" + session.width + "x" + session.height
+                    + " 画面=" + width + "x" + height);
             return true;
         } catch (Throwable e) {
             // Android 13 以下该方法为隐藏 API，可能被系统拦截（NoSuchMethodError / SecurityException）
@@ -396,7 +493,8 @@ public final class PipDisplayManager {
 
             @Override
             public void onSurfaceTextureSizeChanged(SurfaceTexture surfaceTexture, int width, int height) {
-                surfaceTexture.setDefaultBufferSize(session.width, session.height);
+                surfaceTexture.setDefaultBufferSize(
+                        Math.max(1, session.width), contentHeight(session));
             }
 
             @Override
@@ -421,7 +519,8 @@ public final class PipDisplayManager {
             return;
         }
         try {
-            surfaceTexture.setDefaultBufferSize(session.width, session.height);
+            surfaceTexture.setDefaultBufferSize(
+                    Math.max(1, session.width), contentHeight(session));
             if (session.surface != null) {
                 session.display.setSurface(null);
                 session.surface.release();
@@ -572,20 +671,33 @@ public final class PipDisplayManager {
     }
 
     /**
+     * 虚拟屏内容区高度 = 卡片高度 - 标题栏高度
+     *
+     * TextureView 在卡片标题栏下方，其高度就是内容区高度；虚拟屏必须按这个
+     * 高度创建/还原，否则画面比可视区域高一个标题栏，底部（含右下角控件）会被裁切。
+     */
+    private int contentHeight(Session session) {
+        return Math.max(1, session.height - dp(PIP_HEADER_DP));
+    }
+
+    /**
      * 窗口尺寸变化后同步虚拟屏分辨率与画面缓冲尺寸
      */
     private void resizeDisplay(Session session) {
+        int width = Math.max(1, session.width);
+        int height = contentHeight(session);
         try {
             SurfaceTexture surfaceTexture =
                     session.textureView != null ? session.textureView.getSurfaceTexture() : null;
             if (surfaceTexture != null) {
-                surfaceTexture.setDefaultBufferSize(session.width, session.height);
+                surfaceTexture.setDefaultBufferSize(width, height);
             }
             if (session.display != null) {
-                session.display.resize(session.width, session.height, session.dpi);
+                session.display.resize(width, height, session.dpi);
             }
             Log.i(TAG, "画中画尺寸已调整: " + session.packageName
-                    + " " + session.width + "x" + session.height);
+                    + " 卡片=" + width + "x" + session.height
+                    + " 画面=" + width + "x" + height);
         } catch (Exception e) {
             Log.e(TAG, "调整虚拟屏尺寸失败: " + e.getMessage());
         }
@@ -600,10 +712,12 @@ public final class PipDisplayManager {
         float x = event.getX();
         float y = event.getY();
         View view = session.textureView;
+        int displayWidth = Math.max(1, session.width);
+        int displayHeight = contentHeight(session);
         if (view != null && view.getWidth() > 0 && view.getHeight() > 0
-                && (view.getWidth() != session.width || view.getHeight() != session.height)) {
-            x *= (float) session.width / view.getWidth();
-            y *= (float) session.height / view.getHeight();
+                && (view.getWidth() != displayWidth || view.getHeight() != displayHeight)) {
+            x *= (float) displayWidth / view.getWidth();
+            y *= (float) displayHeight / view.getHeight();
         }
         PipTouchClient.get().send(session.displayId, action, x, y);
     }
@@ -631,17 +745,53 @@ public final class PipDisplayManager {
     }
 
     /**
+     * 确保应用任务位于对应虚拟屏
+     *
+     * 应用被系统挪回主屏（桌面重建、从主屏启动等）时：
+     *   - 任务已存在：用 am display move-stack 拉回虚拟屏，不重建任务；
+     *   - 任务不存在（被杀）：用 am start --display 在虚拟屏重新启动。
+     */
+    private void ensureOnDisplay(Session session) {
+        if (session.displayId < 0 || session.component == null) {
+            return;
+        }
+        final int displayId = session.displayId;
+        // 已有任务时用 move-stack 拉回虚拟屏（不重建任务、保留应用内状态），
+        // 任务不存在时才在主屏启动到虚拟屏；move-stack 失败再兜底 am start。
+        final String command = "LINE=$(am stack list | grep -B2 '" + session.packageName + "/'"
+                + " | grep -E 'Stack id=|RootTask id=' | head -1)"
+                + "; SID=$(echo \"$LINE\" | cut -d= -f2 | cut -d' ' -f1)"
+                + "; CUR=$(echo \"$LINE\" | grep -o 'displayId=[0-9]*' | cut -d= -f2)"
+                + "; if [ -z \"$SID\" ]; then"
+                + " am start --display " + displayId + " -n " + session.component + " > /dev/null 2>&1;"
+                + " elif [ \"$CUR\" != \"" + displayId + "\" ]; then"
+                + " am display move-stack $SID " + displayId + " > /dev/null 2>&1"
+                + " || am start --display " + displayId + " -n " + session.component + " > /dev/null 2>&1;"
+                + " fi";
+        io.execute(() -> {
+            try {
+                runShellSync(command);
+            } catch (Exception e) {
+                Log.e(TAG, "恢复画中画应用失败: " + e.getMessage());
+            }
+        });
+    }
+
+    /**
      * 轮询看守任务：应用内部跳转可能把任务带回主屏，持续拉回虚拟屏
+     *
+     * 注意：Android 10 的 am stack list 输出为「Stack id=N」，不能沿用旧代码里的
+     * 「RootTask id=N」匹配，否则看守任务永远解析不到栈 id，应用跑到主屏后拉不回来。
      */
     private static String buildWatchdogCommand(String packageName, int displayId) {
         return "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 1"
-                + "; SID=$(am stack list | grep -B2 '" + packageName + "/' | grep RootTask | tail -1"
-                + " | sed 's/.*id=\\([0-9]*\\).*/\\1/')"
-                + "; if [ -n \"$SID\" ]; then"
-                + " CUR=$(am stack list | grep \"RootTask id=$SID \" | grep -o 'displayId=[0-9]*' | sed 's/displayId=//')"
-                + "; if [ \"$CUR\" != \"" + displayId + "\" ]; then am display move-stack $SID " + displayId
-                + " > /dev/null 2>&1; echo PIP_MOVED_$SID; fi"
-                + "; fi; done; echo PIP_WATCH_DONE";
+                + "; LINE=$(am stack list | grep -B2 '" + packageName + "/'"
+                + " | grep -E 'Stack id=|RootTask id=' | head -1)"
+                + "; SID=$(echo \"$LINE\" | cut -d= -f2 | cut -d' ' -f1)"
+                + "; CUR=$(echo \"$LINE\" | grep -o 'displayId=[0-9]*' | cut -d= -f2)"
+                + "; if [ -n \"$SID\" ] && [ \"$CUR\" != \"" + displayId + "\" ]; then"
+                + " am display move-stack $SID " + displayId + " > /dev/null 2>&1; echo PIP_MOVED_$SID; fi"
+                + "; done; echo PIP_WATCH_DONE";
     }
 
     // ==================== shell 触摸服务 ====================
