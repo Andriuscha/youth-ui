@@ -54,6 +54,7 @@ public class CastSenderActivity extends Activity {
     private EditText editHost;
     private Button btnStart;
     private Button btnStop;
+    private Button btnScan;
     private TextView textState;
     private TextView textLocalIp;
     private Spinner spinnerFps;
@@ -62,6 +63,9 @@ public class CastSenderActivity extends Activity {
 
     private BroadcastReceiver stateReceiver;
     private boolean casting;
+    private boolean scanning;
+    private boolean autoScanTried;
+    private CastDiscovery discovery;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -71,6 +75,7 @@ public class CastSenderActivity extends Activity {
         editHost = findViewById(R.id.edit_host);
         btnStart = findViewById(R.id.btn_start);
         btnStop = findViewById(R.id.btn_stop);
+        btnScan = findViewById(R.id.btn_scan);
         textState = findViewById(R.id.text_state);
         textLocalIp = findViewById(R.id.text_local_ip);
         spinnerFps = findViewById(R.id.spinner_fps);
@@ -83,7 +88,42 @@ public class CastSenderActivity extends Activity {
 
         btnStart.setOnClickListener(v -> startCast());
         btnStop.setOnClickListener(v -> stopCast());
+        btnScan.setOnClickListener(v -> startScan());
         updateButtons();
+    }
+
+    /**
+     * 自动扫描车机：优先 mDNS，失败后扫描局域网端口，找到后回填 IP
+     */
+    private void startScan() {
+        if (casting || scanning) {
+            return;
+        }
+        scanning = true;
+        updateButtons();
+        textState.setText("正在扫描车机…");
+        if (discovery != null) {
+            discovery.cancel();
+        }
+        discovery = new CastDiscovery();
+        discovery.scan(this, new CastDiscovery.Callback() {
+            @Override
+            public void onFound(String host, int port) {
+                scanning = false;
+                updateButtons();
+                editHost.setText(host);
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                        .edit().putString(KEY_LAST_HOST, host).apply();
+                textState.setText("已找到车机：" + host + ":" + port);
+            }
+
+            @Override
+            public void onNotFound() {
+                scanning = false;
+                updateButtons();
+                textState.setText("未找到车机：请确认车机已打开投屏卡片，且手机与车机在同一网络");
+            }
+        });
     }
 
     /**
@@ -222,9 +262,11 @@ public class CastSenderActivity extends Activity {
     }
 
     private void updateButtons() {
-        btnStart.setEnabled(!casting);
+        boolean busy = casting || scanning;
+        btnStart.setEnabled(!busy);
         btnStop.setEnabled(casting);
-        editHost.setEnabled(!casting);
+        btnScan.setEnabled(!busy);
+        editHost.setEnabled(!busy);
         // 帧率需要重建编码器，投屏中不可改；比例/填充方式支持实时调整
         spinnerFps.setEnabled(!casting);
     }
@@ -233,7 +275,15 @@ public class CastSenderActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (textLocalIp != null) {
-            textLocalIp.setText("本机 IP：" + getLocalIp() + "（需与车机同一网段）");
+            String ip = CastDiscovery.getLocalIp();
+            textLocalIp.setText("本机 IP：" + (ip == null ? "未知（请确认已连接 Wi-Fi）" : ip)
+                    + "（需与车机同一网段）");
+        }
+        // 首次进入且没有历史地址时自动扫描一次
+        if (!autoScanTried && !casting && !scanning
+                && normalizeHost(editHost.getText().toString()).isEmpty()) {
+            autoScanTried = true;
+            startScan();
         }
     }
 
@@ -264,37 +314,6 @@ public class CastSenderActivity extends Activity {
         return s.trim();
     }
 
-    /**
-     * 优先取 Wi-Fi 网卡的 IPv4 地址，便于和车机地址对比是否同网段
-     */
-    private static String getLocalIp() {
-        try {
-            java.util.List<java.net.NetworkInterface> list =
-                    java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces());
-            for (String prefer : new String[]{"wlan", ""}) {
-                for (java.net.NetworkInterface nif : list) {
-                    if (!nif.isUp() || nif.isLoopback()) {
-                        continue;
-                    }
-                    if (prefer.isEmpty() ? nif.getName().startsWith("wlan") : !nif.getName().startsWith(prefer)) {
-                        continue;
-                    }
-                    for (java.net.InetAddress address
-                            : java.util.Collections.list(nif.getInetAddresses())) {
-                        if (!address.isLoopbackAddress() && address instanceof java.net.Inet4Address) {
-                            String ip = address.getHostAddress();
-                            if (ip != null && !ip.startsWith("169.254")) {
-                                return ip;
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return "未知（请确认已连接 Wi-Fi）";
-    }
-
     @Override
     protected void onStart() {
         super.onStart();
@@ -322,5 +341,14 @@ public class CastSenderActivity extends Activity {
             stateReceiver = null;
         }
         super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (discovery != null) {
+            discovery.cancel();
+            discovery = null;
+        }
+        super.onDestroy();
     }
 }

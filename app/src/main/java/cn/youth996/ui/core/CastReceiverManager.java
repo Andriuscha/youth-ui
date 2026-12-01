@@ -107,6 +107,8 @@ public final class CastReceiverManager {
     /** 0=完整显示 1=铺满裁切 2=拉伸铺满 */
     private int fillMode;
     private boolean keyframeRequested;
+    /** 是否已经收到过视频帧（用于旋转后只刷新画面尺寸，不回到“已连接”状态） */
+    private boolean streaming;
 
     private CastReceiverManager() {
     }
@@ -164,6 +166,7 @@ public final class CastReceiverManager {
             sps = null;
             pps = null;
             keyframeRequested = false;
+            streaming = false;
             displayAspect = 0f;
             fillMode = 0;
         }
@@ -231,6 +234,7 @@ public final class CastReceiverManager {
                 synchronized (lock) {
                     closeClientLocked();
                     clientSocket = incoming;
+                    streaming = false;
                 }
                 startReadThread(incoming);
             }
@@ -386,6 +390,7 @@ public final class CastReceiverManager {
                     }
                 }
                 drainOutputLocked();
+                streaming = true;
                 if (!keyframeRequested) {
                     keyframeRequested = true;
                     notifyState(STATE_STREAMING, videoWidth + "x" + videoHeight);
@@ -422,7 +427,12 @@ public final class CastReceiverManager {
                 displayAspect = aspect;
                 fillMode = mode;
                 if (resolutionChanged) {
-                    notifyState(STATE_CONNECTED, "分辨率 " + videoWidth + "x" + videoHeight);
+                    // 旋转投屏时保持“投屏中”状态，只刷新画面尺寸，避免状态回退到“已连接”
+                    if (streaming) {
+                        notifyState(STATE_STREAMING, videoWidth + "x" + videoHeight);
+                    } else {
+                        notifyState(STATE_CONNECTED, "分辨率 " + videoWidth + "x" + videoHeight);
+                    }
                 }
             }
             if (layoutChanged) {

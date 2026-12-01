@@ -72,8 +72,8 @@ public class CastService extends Service {
             builder = new Notification.Builder(this);
         }
         Notification notification = builder
-                .setSmallIcon(android.R.drawable.ic_menu_share)
-                .setContentTitle("车机投屏")
+                .setSmallIcon(R.drawable.ic_cast_notification)
+                .setContentTitle("轻语投屏")
                 .setContentText("正在投屏到车机")
                 .setOngoing(true)
                 .build();
@@ -122,7 +122,8 @@ public class CastService extends Service {
                 stopSelf();
             }
         }, null);
-        session = new ScreenCastSession(projection, host, frameRate, aspect, fillMode, this::broadcast);
+        session = new ScreenCastSession(this, projection, host, frameRate, aspect, fillMode,
+                this::broadcast);
         session.start();
         broadcast("正在连接 " + host + ":" + ScreenCastSession.PORT);
         return START_NOT_STICKY;
@@ -167,7 +168,7 @@ public class CastService extends Service {
         if (manager == null) {
             return;
         }
-        NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "车机投屏",
+        NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "轻语投屏",
                 NotificationManager.IMPORTANCE_LOW);
         manager.createNotificationChannel(channel);
     }

@@ -1,5 +1,6 @@
 package cn.youth996.castsender;
 
+import android.content.Context;
 import android.content.res.Resources;
 import android.hardware.display.VirtualDisplay;
 import android.media.MediaCodec;
@@ -8,9 +9,12 @@ import android.media.MediaFormat;
 import android.media.projection.MediaProjection;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.view.Display;
 import android.view.Surface;
+import android.view.WindowManager;
 
 import org.json.JSONObject;
 
@@ -54,6 +58,7 @@ public class ScreenCastSession {
         void onState(String text);
     }
 
+    private final Context context;
     private final MediaProjection projection;
     private final String host;
     private final Listener listener;
@@ -65,9 +70,12 @@ public class ScreenCastSession {
     /** 车机端填充方式，见 FILL_* 常量 */
     private volatile int fillMode;
 
-    /** 按手机实际屏幕比例采集，车机端才能完整显示整个手机屏幕 */
-    private final int captureWidth;
-    private final int captureHeight;
+    /** 采集分辨率：跟随手机当前横竖屏方向，旋转后重新计算 */
+    private volatile int captureWidth;
+    private volatile int captureHeight;
+    /** 最近一次检测到的屏幕方向，用于感知横竖屏切换 */
+    private volatile int lastRotation;
+    private long lastRotationCheckMs;
 
     private volatile boolean stopped;
 
@@ -84,24 +92,19 @@ public class ScreenCastSession {
 
     private byte[] codecConfig;
 
-    public ScreenCastSession(MediaProjection projection, String host, int frameRate,
+    public ScreenCastSession(Context context, MediaProjection projection, String host, int frameRate,
                              float displayAspect, int fillMode, Listener listener) {
+        this.context = context == null ? null : context.getApplicationContext();
         this.projection = projection;
         this.host = host;
         this.frameRate = frameRate > 0 ? frameRate : BASE_FRAME_RATE;
         this.displayAspect = displayAspect;
         this.fillMode = fillMode;
         this.listener = listener;
-        DisplayMetrics metrics = Resources.getSystem().getDisplayMetrics();
-        int shortSide = Math.min(metrics.widthPixels, metrics.heightPixels);
-        int longSide = Math.max(metrics.widthPixels, metrics.heightPixels);
-        if (shortSide <= 0 || longSide <= 0) {
-            shortSide = 720;
-            longSide = 1280;
-        }
-        float scale = Math.min(1f, MAX_LONG_SIDE / (float) longSide);
-        this.captureWidth = toEvenSize(Math.round(shortSide * scale));
-        this.captureHeight = toEvenSize(Math.round(longSide * scale));
+        int[] size = computeCaptureSize();
+        this.captureWidth = size[0];
+        this.captureHeight = size[1];
+        this.lastRotation = currentRotation();
     }
 
     /**
@@ -127,6 +130,49 @@ public class ScreenCastSession {
     private static int toEvenSize(int value) {
         int even = value & ~1;
         return Math.max(2, even);
+    }
+
+    /**
+     * 按手机当前方向计算采集尺寸（横屏时长边为宽），并限制长边上限
+     */
+    private int[] computeCaptureSize() {
+        int width = 0;
+        int height = 0;
+        Display display = getDefaultDisplay();
+        if (display != null) {
+            DisplayMetrics metrics = new DisplayMetrics();
+            display.getRealMetrics(metrics);
+            width = metrics.widthPixels;
+            height = metrics.heightPixels;
+        }
+        if (width <= 0 || height <= 0) {
+            DisplayMetrics metrics = Resources.getSystem().getDisplayMetrics();
+            width = metrics.widthPixels;
+            height = metrics.heightPixels;
+        }
+        if (width <= 0 || height <= 0) {
+            width = 720;
+            height = 1280;
+        }
+        int longSide = Math.max(width, height);
+        float scale = Math.min(1f, MAX_LONG_SIDE / (float) longSide);
+        return new int[]{
+                toEvenSize(Math.round(width * scale)),
+                toEvenSize(Math.round(height * scale))};
+    }
+
+    @SuppressWarnings("deprecation")
+    private Display getDefaultDisplay() {
+        if (context == null) {
+            return null;
+        }
+        WindowManager manager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+        return manager == null ? null : manager.getDefaultDisplay();
+    }
+
+    private int currentRotation() {
+        Display display = getDefaultDisplay();
+        return display == null ? Surface.ROTATION_0 : display.getRotation();
     }
 
     /**
@@ -195,18 +241,7 @@ public class ScreenCastSession {
     }
 
     private void runEncoder() throws IOException {
-        MediaCodec encoder = MediaCodec.createEncoderByType("video/avc");
-        MediaFormat format = MediaFormat.createVideoFormat("video/avc", captureWidth, captureHeight);
-        format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
-                MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        format.setInteger(MediaFormat.KEY_BIT_RATE, computeBitRate());
-        format.setInteger(MediaFormat.KEY_FRAME_RATE, frameRate);
-        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL);
-        // Android 10 起支持让 Surface 输入的编码器按上限丢帧，帧率设置才能真正生效
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            format.setInteger(MediaFormat.KEY_MAX_FPS_TO_ENCODER, frameRate);
-        }
-        encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+        MediaCodec encoder = createEncoder(captureWidth, captureHeight);
         Surface surface = encoder.createInputSurface();
         encoder.start();
 
@@ -221,16 +256,23 @@ public class ScreenCastSession {
 
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         while (!stopped) {
-            int index = encoder.dequeueOutputBuffer(info, 5000);
+            // 横竖屏切换后重建编码器，避免车机画面被拉伸或留大片黑边
+            maybeSwitchForRotation();
+            MediaCodec current = codec;
+            if (current == null) {
+                sleepQuietly(20);
+                continue;
+            }
+            int index = current.dequeueOutputBuffer(info, 5000);
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                captureCodecConfig(encoder.getOutputFormat());
+                captureCodecConfig(current.getOutputFormat());
                 continue;
             }
             if (index < 0) {
                 continue;
             }
             if (info.size > 0) {
-                ByteBuffer buffer = encoder.getOutputBuffer(index);
+                ByteBuffer buffer = current.getOutputBuffer(index);
                 if (buffer != null) {
                     buffer.position(info.offset);
                     buffer.limit(info.offset + info.size);
@@ -240,7 +282,86 @@ public class ScreenCastSession {
                     buffer.clear();
                 }
             }
-            encoder.releaseOutputBuffer(index, false);
+            current.releaseOutputBuffer(index, false);
+        }
+    }
+
+    /**
+     * 创建 H.264 Surface 输入编码器
+     */
+    private MediaCodec createEncoder(int width, int height) throws IOException {
+        MediaCodec encoder = MediaCodec.createEncoderByType("video/avc");
+        MediaFormat format = MediaFormat.createVideoFormat("video/avc", width, height);
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
+                MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, computeBitRate());
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, frameRate);
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL);
+        // Android 10 起支持让 Surface 输入的编码器按上限丢帧，帧率设置才能真正生效
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            format.setInteger(MediaFormat.KEY_MAX_FPS_TO_ENCODER, frameRate);
+        }
+        encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+        return encoder;
+    }
+
+    /**
+     * 轮询屏幕方向，横竖屏切换时按新方向重建编码器
+     */
+    private void maybeSwitchForRotation() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastRotationCheckMs < 250) {
+            return;
+        }
+        lastRotationCheckMs = now;
+        int rotation = currentRotation();
+        if (rotation == lastRotation) {
+            return;
+        }
+        lastRotation = rotation;
+        int[] size = computeCaptureSize();
+        if (size[0] == captureWidth && size[1] == captureHeight) {
+            return;
+        }
+        try {
+            switchEncoder(size[0], size[1]);
+        } catch (Exception e) {
+            Log.w(TAG, "切换编码分辨率失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 保持同一个 MediaProjection / VirtualDisplay，仅替换编码器并调整采集尺寸。
+     * Android 14 起每个 MediaProjection 只能创建一次 VirtualDisplay，因此必须走 resize。
+     */
+    private void switchEncoder(int width, int height) throws IOException {
+        Log.i(TAG, "屏幕方向变化，切换采集分辨率 " + width + "x" + height);
+        MediaCodec newCodec = createEncoder(width, height);
+        Surface newSurface = newCodec.createInputSurface();
+        newCodec.start();
+
+        MediaCodec oldCodec;
+        Surface oldSurface;
+        synchronized (this) {
+            oldCodec = codec;
+            oldSurface = inputSurface;
+            codec = newCodec;
+            inputSurface = newSurface;
+            codecConfig = null;
+        }
+        captureWidth = width;
+        captureHeight = height;
+
+        try {
+            VirtualDisplay display = virtualDisplay;
+            if (display != null) {
+                display.setSurface(newSurface);
+                display.resize(width, height, DPI);
+            }
+            // 先告知车机新的解码分辨率，再推送新编码参数与画面
+            sendControl(buildDisplayJson());
+        } finally {
+            releaseCodec(oldCodec, oldSurface);
         }
     }
 
@@ -350,6 +471,10 @@ public class ScreenCastSession {
             } catch (Exception ignored) {
             }
         }
+        releaseCodec(encoder, surface);
+    }
+
+    private void releaseCodec(MediaCodec encoder, Surface surface) {
         if (surface != null) {
             try {
                 surface.release();

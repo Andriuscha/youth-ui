@@ -9,7 +9,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="车机投屏（验证版）"
+        android:text="轻语投屏（验证版）"
         android:textSize="22sp"
         android:textStyle="bold"
         android:textColor="#222222" />
@@ -31,15 +31,30 @@
         android:textSize="13sp"
         android:textColor="#0076B5" />
 
-    <EditText
-        android:id="@+id/edit_host"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="24dp"
-        android:hint="车机 IP，如 192.168.31.223"
-        android:inputType="text"
-        android:textSize="16sp"
-        android:singleLine="true" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/edit_host"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="车机 IP，如 192.168.31.223"
+            android:inputType="text"
+            android:singleLine="true"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/btn_scan"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="自动扫描" />
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
