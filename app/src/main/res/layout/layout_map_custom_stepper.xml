@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-通用步进器（叁迪UI风格：[ - ]  [数值]  [ + ]）。
+通用步进器（参考叁迪桌面：[ - ]  [蓝底数值]  [ + ]）。
 - 中间 EditText 支持直接输入数字（点击可唤起数字键盘）
-- Java 侧 bindStepperWithEditText 会把 +/- 按钮和 EditText 双向联动
+- Java 侧 bindStepperEditText 会把 +/- 按钮和 EditText 双向联动
   （输入框文字变化会同步到内部值，步进按钮修改后也会更新输入框显示）。
  -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -13,18 +13,18 @@
 
     <ImageView
         android:id="@+id/btn_minus"
-        android:layout_width="28dp"
-        android:layout_height="28dp"
-        android:background="@drawable/stepper_btn_bg"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:background="@drawable/stepper_btn_light_bg"
         android:src="@drawable/ic_stepper_minus"
         android:contentDescription="减" />
 
     <EditText
         android:id="@+id/text_value"
-        android:layout_width="56dp"
+        android:layout_width="60dp"
         android:layout_height="30dp"
-        android:layout_marginHorizontal="4dp"
-        android:background="@drawable/stepper_value_bg"
+        android:layout_marginHorizontal="6dp"
+        android:background="@drawable/stepper_value_blue_bg"
         android:gravity="center"
         android:inputType="number"
         android:imeOptions="actionDone"
@@ -32,14 +32,14 @@
         android:importantForAutofill="no"
         android:textSize="14sp"
         android:fontFamily="sans-serif-medium"
-        android:textColor="@color/dark_tech_text"
+        android:textColor="#FFFFFFFF"
         android:textCursorDrawable="@null" />
 
     <ImageView
         android:id="@+id/btn_plus"
-        android:layout_width="28dp"
-        android:layout_height="28dp"
-        android:background="@drawable/stepper_btn_bg"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:background="@drawable/stepper_btn_light_bg"
         android:src="@drawable/ic_stepper_plus"
         android:contentDescription="加" />
 </LinearLayout>

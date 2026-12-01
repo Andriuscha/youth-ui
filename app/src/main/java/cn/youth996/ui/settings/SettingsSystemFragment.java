@@ -51,20 +51,10 @@ public class SettingsSystemFragment extends Fragment {
     private static final String KEY_SHOW_STATUSBAR = "show_statusbar";
     private static final String KEY_SHOW_NAVBAR = "show_navbar";
     private static final String KEY_KEEP_SCREEN_ON = "keep_screen_on";
-    private static final String KEY_WIFI = "wifi";
-    private static final String KEY_BLUETOOTH = "bluetooth";
-    private static final String KEY_MOBILE_DATA = "mobile_data";
-    private static final String KEY_TOUCH_SOUND = "touch_sound";
-    private static final String KEY_VIBRATION = "vibration";
 
     private Switch switchShowStatusbar;
     private Switch switchShowNavbar;
     private Switch switchKeepScreenOn;
-    private Switch switchWifi;
-    private Switch switchBluetooth;
-    private Switch switchMobileData;
-    private Switch switchTouchSound;
-    private Switch switchVibration;
     private Switch switchAdbAuthorized;
     private TextView textAdbStatus;
     private Switch switchDefaultLauncher;
@@ -134,11 +124,6 @@ public class SettingsSystemFragment extends Fragment {
         switchShowStatusbar = view.findViewById(R.id.switch_show_statusbar);
         switchShowNavbar = view.findViewById(R.id.switch_show_navbar);
         switchKeepScreenOn = view.findViewById(R.id.switch_keep_screen_on);
-        switchWifi = view.findViewById(R.id.switch_wifi);
-        switchBluetooth = view.findViewById(R.id.switch_bluetooth);
-        switchMobileData = view.findViewById(R.id.switch_mobile_data);
-        switchTouchSound = view.findViewById(R.id.switch_touch_sound);
-        switchVibration = view.findViewById(R.id.switch_vibration);
         switchAdbAuthorized = view.findViewById(R.id.switch_adb_authorized);
         textAdbStatus = view.findViewById(R.id.text_adb_status);
         switchDefaultLauncher = view.findViewById(R.id.switch_default_launcher);
@@ -185,20 +170,10 @@ public class SettingsSystemFragment extends Fragment {
         boolean showStatusbar = prefs.getBoolean(KEY_SHOW_STATUSBAR, true);
         boolean showNavbar = prefs.getBoolean(KEY_SHOW_NAVBAR, true);
         boolean keepScreenOn = prefs.getBoolean(KEY_KEEP_SCREEN_ON, false);
-        boolean wifi = prefs.getBoolean(KEY_WIFI, true);
-        boolean bluetooth = prefs.getBoolean(KEY_BLUETOOTH, true);
-        boolean mobileData = prefs.getBoolean(KEY_MOBILE_DATA, true);
-        boolean touchSound = prefs.getBoolean(KEY_TOUCH_SOUND, true);
-        boolean vibration = prefs.getBoolean(KEY_VIBRATION, true);
 
         if (switchShowStatusbar != null) switchShowStatusbar.setChecked(showStatusbar);
         if (switchShowNavbar != null) switchShowNavbar.setChecked(showNavbar);
         if (switchKeepScreenOn != null) switchKeepScreenOn.setChecked(keepScreenOn);
-        if (switchWifi != null) switchWifi.setChecked(wifi);
-        if (switchBluetooth != null) switchBluetooth.setChecked(bluetooth);
-        if (switchMobileData != null) switchMobileData.setChecked(mobileData);
-        if (switchTouchSound != null) switchTouchSound.setChecked(touchSound);
-        if (switchVibration != null) switchVibration.setChecked(vibration);
         if (switchMapPipMode != null && getContext() != null) {
             switchMapPipMode.setChecked(FloatingWindowManager.isMapPipMode(requireContext()));
         }
@@ -512,46 +487,6 @@ public class SettingsSystemFragment extends Fragment {
             switchKeepScreenOn.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 if (prefs != null) {
                     prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, isChecked).apply();
-                }
-            });
-        }
-
-        if (switchWifi != null) {
-            switchWifi.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                if (prefs != null) {
-                    prefs.edit().putBoolean(KEY_WIFI, isChecked).apply();
-                }
-            });
-        }
-
-        if (switchBluetooth != null) {
-            switchBluetooth.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                if (prefs != null) {
-                    prefs.edit().putBoolean(KEY_BLUETOOTH, isChecked).apply();
-                }
-            });
-        }
-
-        if (switchMobileData != null) {
-            switchMobileData.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                if (prefs != null) {
-                    prefs.edit().putBoolean(KEY_MOBILE_DATA, isChecked).apply();
-                }
-            });
-        }
-
-        if (switchTouchSound != null) {
-            switchTouchSound.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                if (prefs != null) {
-                    prefs.edit().putBoolean(KEY_TOUCH_SOUND, isChecked).apply();
-                }
-            });
-        }
-
-        if (switchVibration != null) {
-            switchVibration.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                if (prefs != null) {
-                    prefs.edit().putBoolean(KEY_VIBRATION, isChecked).apply();
                 }
             });
         }
@@ -968,29 +903,22 @@ public class SettingsSystemFragment extends Fragment {
      */
     private void showMusicCardCustomizeDialog() {
         if (getContext() == null) return;
-        LayoutInflater inflater = LayoutInflater.from(requireContext());
+        final Context ctx = requireContext();
+        final MainActivity activity = mainActivity();
+        LayoutInflater inflater = LayoutInflater.from(ctx);
         View dialogView = inflater.inflate(R.layout.dialog_map_pip_customize, null);
 
-        AlertDialog dialog = new AlertDialog.Builder(requireContext())
-                .setTitle("音乐卡片窗口自定义")
-                .setView(dialogView)
-                .create();
+        final boolean wasEnabled = FloatingWindowManager.isMusicCustomizeEnabled(ctx);
+        final FloatingWindowManager.MapCustomize oldValue = FloatingWindowManager.getMusicCustomize(ctx);
+        final boolean[] confirmed = {false};
 
-        dialog.setCancelable(true);
-        dialog.show();
+        FloatingWindowManager.MapCustomize current = wasEnabled
+                ? oldValue
+                : FloatingWindowManager.getDefaultMusicCustomize(ctx);
 
-        FrameLayout framePreview = dialogView.findViewById(R.id.frame_pip_preview);
-
-        cn.youth996.ui.core.FloatingWindowManager.MapCustomize current;
-        if (cn.youth996.ui.core.FloatingWindowManager.isMusicCustomizeEnabled(requireContext())) {
-            current = cn.youth996.ui.core.FloatingWindowManager.getMusicCustomize(requireContext());
-        } else {
-            current = cn.youth996.ui.core.FloatingWindowManager.getDefaultMusicCustomize(requireContext());
-        }
-
-        float density = requireContext().getResources().getDisplayMetrics().density;
-        int screenW = requireContext().getResources().getDisplayMetrics().widthPixels;
-        int screenH = requireContext().getResources().getDisplayMetrics().heightPixels;
+        float density = ctx.getResources().getDisplayMetrics().density;
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
         int screenWDp = Math.round(screenW / density);
         int screenHDp = Math.round(screenH / density);
 
@@ -1006,9 +934,6 @@ public class SettingsSystemFragment extends Fragment {
                 clamp(current.cornerDp, 0, 60)
         };
 
-        int previewContainerW = (int) (360 * density);
-        int previewContainerH = (int) (200 * density);
-
         int[] step = new int[] { 2, 2, 2, 2, 2 };
         int[] min = new int[] { 0, 8, 150, 80, 0 };
         int[] max = new int[] { maxTopForMusic, maxLeftForMusic, 2000, 2000, 60 };
@@ -1017,42 +942,57 @@ public class SettingsSystemFragment extends Fragment {
                 R.id.stepper_height, R.id.stepper_corner
         };
 
-        Runnable refreshPreview = () -> applyPreview(framePreview, values[0], values[1],
-                values[2], values[3], values[4], previewContainerW, previewContainerH, density);
+        // 参数变化即写入并实时应用到桌面上的真实音乐卡片
+        Runnable applyLive = () -> {
+            FloatingWindowManager.setMusicCustomize(ctx, toCustomize(values));
+            if (activity != null) activity.applyMusicCardCustomizeLive();
+        };
+
+        android.app.Dialog dialog = createCustomizeDialog(dialogView,
+                "音乐卡片窗口自定义", false);
 
         for (int i = 0; i < ids.length; i++) {
             LinearLayout stepper = dialogView.findViewById(ids[i]);
-            bindStepperEditText(stepper, values, i, step[i], min[i], max[i], refreshPreview);
+            bindStepperEditText(stepper, values, i, step[i], min[i], max[i], applyLive);
         }
-        refreshPreview.run();
+
+        dismissSettingsDialog();
+        applyLive.run();
+
+        dialog.setOnDismissListener(d -> {
+            if (!confirmed[0]) {
+                // 取消：恢复原有配置并还原桌面窗口状态
+                FloatingWindowManager.setMusicCustomize(ctx,
+                        new FloatingWindowManager.MapCustomize(wasEnabled,
+                                oldValue.topDp, oldValue.leftDp, oldValue.widthDp,
+                                oldValue.heightDp, oldValue.cornerDp));
+                if (activity != null) activity.restoreDesktopWindowsAfterCustomize();
+            }
+            refreshMusicCardCustomizeStatus();
+        });
 
         dialogView.findViewById(R.id.btn_reset).setOnClickListener(v -> {
-            cn.youth996.ui.core.FloatingWindowManager.MapCustomize def =
-                    cn.youth996.ui.core.FloatingWindowManager.getDefaultMusicCustomize(requireContext());
+            FloatingWindowManager.MapCustomize def =
+                    FloatingWindowManager.getDefaultMusicCustomize(ctx);
             values[0] = clamp(def.topDp, 0, maxTopForMusic);
             values[1] = clamp(def.leftDp, 8, maxLeftForMusic);
             values[2] = clamp(def.widthDp, 150, 2000);
             values[3] = clamp(def.heightDp, 80, 2000);
             values[4] = clamp(def.cornerDp, 0, 60);
-            // 同步所有步进器的 EditText 显示（setText 会触发 bindStepperEditText 里的 TextWatcher，幂等安全）
+            // 同步所有步进器的 EditText 显示（setText 会触发 TextWatcher，幂等安全）
             for (int i = 0; i < ids.length; i++) {
                 LinearLayout stepper = dialogView.findViewById(ids[i]);
                 EditText edit = stepper.findViewById(R.id.text_value);
                 edit.setText(String.valueOf(values[i]));
             }
-            refreshPreview.run();
+            applyLive.run();
         });
 
         dialogView.findViewById(R.id.btn_ok).setOnClickListener(v -> {
-            cn.youth996.ui.core.FloatingWindowManager.MapCustomize newValue =
-                    new cn.youth996.ui.core.FloatingWindowManager.MapCustomize(
-                            true, values[0], values[1], values[2], values[3], values[4]);
-            cn.youth996.ui.core.FloatingWindowManager.setMusicCustomize(requireContext(), newValue);
+            confirmed[0] = true;
+            FloatingWindowManager.setMusicCustomize(ctx, toCustomize(values));
+            if (activity != null) activity.applyMusicCardCustomizeLive();
             refreshMusicCardCustomizeStatus();
-            // 通知 MainActivity 立即重新应用（如果音乐卡当前 VISIBLE）
-            if (getActivity() instanceof cn.youth996.ui.core.MainActivity) {
-                ((cn.youth996.ui.core.MainActivity) getActivity()).applyMusicCardCustomize();
-            }
             dialog.dismiss();
         });
     }
@@ -1091,42 +1031,38 @@ public class SettingsSystemFragment extends Fragment {
      */
     private void showPipCustomizeDialog(boolean map) {
         if (getContext() == null) return;
-        LayoutInflater inflater = LayoutInflater.from(requireContext());
+        final Context ctx = requireContext();
+        final MainActivity activity = mainActivity();
+        LayoutInflater inflater = LayoutInflater.from(ctx);
         View dialogView = inflater.inflate(R.layout.dialog_map_pip_customize, null);
-
-        AlertDialog dialog = new AlertDialog.Builder(requireContext())
-                .setTitle(map ? "地图画中画窗口自定义" : "音乐画中画窗口自定义")
-                .setView(dialogView)
-                .create();
-        dialog.setCancelable(true);
-        dialog.show();
 
         View cornerRow = dialogView.findViewById(R.id.row_corner);
         if (cornerRow != null) {
             cornerRow.setVisibility(View.GONE);
         }
 
-        FrameLayout framePreview = dialogView.findViewById(R.id.frame_pip_preview);
+        final boolean wasEnabled = map
+                ? FloatingWindowManager.isMapPipCustomizeEnabled(ctx)
+                : FloatingWindowManager.isMusicPipCustomizeEnabled(ctx);
+        final FloatingWindowManager.MapCustomize oldValue = map
+                ? FloatingWindowManager.getMapPipCustomize(ctx)
+                : FloatingWindowManager.getMusicPipCustomize(ctx);
+        final boolean[] confirmed = {false};
 
-        boolean enabled = map
-                ? cn.youth996.ui.core.FloatingWindowManager.isMapPipCustomizeEnabled(requireContext())
-                : cn.youth996.ui.core.FloatingWindowManager.isMusicPipCustomizeEnabled(requireContext());
-        cn.youth996.ui.core.FloatingWindowManager.MapCustomize current;
-        if (enabled) {
-            current = map
-                    ? cn.youth996.ui.core.FloatingWindowManager.getMapPipCustomize(requireContext())
-                    : cn.youth996.ui.core.FloatingWindowManager.getMusicPipCustomize(requireContext());
+        FloatingWindowManager.MapCustomize current;
+        if (wasEnabled) {
+            current = oldValue;
         } else {
             current = map
-                    ? cn.youth996.ui.core.FloatingWindowManager.getDefaultMapPipCustomize(requireContext())
-                    : cn.youth996.ui.core.FloatingWindowManager.getDefaultMusicPipCustomize(requireContext());
+                    ? FloatingWindowManager.getDefaultMapPipCustomize(ctx)
+                    : FloatingWindowManager.getDefaultMusicPipCustomize(ctx);
         }
 
-        float density = requireContext().getResources().getDisplayMetrics().density;
+        float density = ctx.getResources().getDisplayMetrics().density;
         int screenWDp = Math.round(
-                requireContext().getResources().getDisplayMetrics().widthPixels / density);
+                ctx.getResources().getDisplayMetrics().widthPixels / density);
         int screenHDp = Math.round(
-                requireContext().getResources().getDisplayMetrics().heightPixels / density);
+                ctx.getResources().getDisplayMetrics().heightPixels / density);
 
         int minWidth = map ? 200 : 150;
         int minHeight = map ? 150 : 80;
@@ -1141,9 +1077,6 @@ public class SettingsSystemFragment extends Fragment {
                 16
         };
 
-        int previewContainerW = (int) (360 * density);
-        int previewContainerH = (int) (200 * density);
-
         int[] step = new int[] { 2, 2, 2, 2 };
         int[] min = new int[] { 0, 0, minWidth, minHeight };
         int[] max = new int[] { maxTop, maxLeft, 2000, 2000 };
@@ -1151,19 +1084,51 @@ public class SettingsSystemFragment extends Fragment {
                 R.id.stepper_top, R.id.stepper_left, R.id.stepper_width, R.id.stepper_height
         };
 
-        Runnable refreshPreview = () -> applyPreview(framePreview, values[0], values[1],
-                values[2], values[3], values[4], previewContainerW, previewContainerH, density);
+        // 参数变化即写入并实时应用到桌面上的真实画中画窗口
+        Runnable applyLive = () -> {
+            FloatingWindowManager.MapCustomize value = toCustomize(values);
+            if (map) {
+                FloatingWindowManager.setMapPipCustomize(ctx, value);
+            } else {
+                FloatingWindowManager.setMusicPipCustomize(ctx, value);
+            }
+            if (activity != null) activity.applyPipCustomizeLive();
+        };
+
+        // 地图窗口在左侧，面板放右边；音乐窗口在右侧，面板放左边
+        android.app.Dialog dialog = createCustomizeDialog(dialogView,
+                map ? "地图画中画窗口自定义" : "音乐画中画窗口自定义", map);
 
         for (int i = 0; i < ids.length; i++) {
             LinearLayout stepper = dialogView.findViewById(ids[i]);
-            bindStepperEditText(stepper, values, i, step[i], min[i], max[i], refreshPreview);
+            bindStepperEditText(stepper, values, i, step[i], min[i], max[i], applyLive);
         }
-        refreshPreview.run();
+
+        dismissSettingsDialog();
+        applyLive.run();
+
+        dialog.setOnDismissListener(d -> {
+            if (!confirmed[0]) {
+                // 取消：恢复原有配置并还原桌面窗口状态
+                FloatingWindowManager.MapCustomize restore =
+                        new FloatingWindowManager.MapCustomize(wasEnabled,
+                                oldValue.topDp, oldValue.leftDp, oldValue.widthDp,
+                                oldValue.heightDp, oldValue.cornerDp);
+                if (map) {
+                    FloatingWindowManager.setMapPipCustomize(ctx, restore);
+                } else {
+                    FloatingWindowManager.setMusicPipCustomize(ctx, restore);
+                }
+                if (activity != null) activity.restoreDesktopWindowsAfterCustomize();
+            }
+            refreshMapPipCustomizeStatus();
+            refreshMusicPipCustomizeStatus();
+        });
 
         dialogView.findViewById(R.id.btn_reset).setOnClickListener(v -> {
-            cn.youth996.ui.core.FloatingWindowManager.MapCustomize def = map
-                    ? cn.youth996.ui.core.FloatingWindowManager.getDefaultMapPipCustomize(requireContext())
-                    : cn.youth996.ui.core.FloatingWindowManager.getDefaultMusicPipCustomize(requireContext());
+            FloatingWindowManager.MapCustomize def = map
+                    ? FloatingWindowManager.getDefaultMapPipCustomize(ctx)
+                    : FloatingWindowManager.getDefaultMusicPipCustomize(ctx);
             values[0] = clamp(def.topDp, 0, maxTop);
             values[1] = clamp(def.leftDp, 0, maxLeft);
             values[2] = clamp(def.widthDp, minWidth, 2000);
@@ -1173,22 +1138,20 @@ public class SettingsSystemFragment extends Fragment {
                 EditText edit = stepper.findViewById(R.id.text_value);
                 edit.setText(String.valueOf(values[i]));
             }
-            refreshPreview.run();
+            applyLive.run();
         });
 
         dialogView.findViewById(R.id.btn_ok).setOnClickListener(v -> {
-            cn.youth996.ui.core.FloatingWindowManager.MapCustomize newValue =
-                    new cn.youth996.ui.core.FloatingWindowManager.MapCustomize(
-                            true, values[0], values[1], values[2], values[3], values[4]);
+            confirmed[0] = true;
+            FloatingWindowManager.MapCustomize value = toCustomize(values);
             if (map) {
-                cn.youth996.ui.core.FloatingWindowManager.setMapPipCustomize(requireContext(), newValue);
+                FloatingWindowManager.setMapPipCustomize(ctx, value);
                 refreshMapPipCustomizeStatus();
             } else {
-                cn.youth996.ui.core.FloatingWindowManager.setMusicPipCustomize(requireContext(), newValue);
+                FloatingWindowManager.setMusicPipCustomize(ctx, value);
                 refreshMusicPipCustomizeStatus();
             }
-            // 画中画正在显示时立即按新位置/尺寸重新应用
-            applyCardPipSettings();
+            if (activity != null) activity.applyPipCustomizeLive();
             dialog.dismiss();
         });
     }
@@ -1199,33 +1162,25 @@ public class SettingsSystemFragment extends Fragment {
      */
     private void showMapFloatCustomizeDialog() {
         if (getContext() == null) return;
-        LayoutInflater inflater = LayoutInflater.from(requireContext());
+        final Context ctx = requireContext();
+        final MainActivity activity = mainActivity();
+        LayoutInflater inflater = LayoutInflater.from(ctx);
         View dialogView = inflater.inflate(R.layout.dialog_map_pip_customize, null);
 
-        AlertDialog dialog = new AlertDialog.Builder(requireContext())
-                .setTitle("悬浮地图窗口自定义")
-                .setView(dialogView)
-                .setNegativeButton(null, null)   // 不用 AlertDialog 默认按钮，我们用自定义布局里的
-                .setPositiveButton(null, null)
-                .create();
-
-        // 先 inflate 后才能 setTitle（setTitle 要 dialog 已 create）
-        dialog.setCancelable(true);
-        dialog.show();
-
-        FrameLayout framePreview = dialogView.findViewById(R.id.frame_pip_preview);
+        final boolean wasEnabled = FloatingWindowManager.isMapCustomizeEnabled(ctx);
+        final boolean wasShowing = FloatingWindowManager.isAmapFloatShowing();
+        final FloatingWindowManager.MapCustomize oldValue = FloatingWindowManager.getMapCustomize(ctx);
+        final boolean[] confirmed = {false};
 
         // --- 当前编辑的值（dp） ---
-        cn.youth996.ui.core.FloatingWindowManager.MapCustomize current =
-                cn.youth996.ui.core.FloatingWindowManager.getMapCustomize(requireContext());
-        if (!cn.youth996.ui.core.FloatingWindowManager.isMapCustomizeEnabled(requireContext())) {
-            current = cn.youth996.ui.core.FloatingWindowManager.getDefaultCustomize(requireContext());
-        }
+        FloatingWindowManager.MapCustomize current = wasEnabled
+                ? oldValue
+                : FloatingWindowManager.getDefaultCustomize(ctx);
 
         // left/top 上限按设备屏宽动态计算（悬浮地图大面板最小宽 200dp，最小高 150dp）
-        int screenWMap = requireContext().getResources().getDisplayMetrics().widthPixels;
-        int screenHMap = requireContext().getResources().getDisplayMetrics().heightPixels;
-        int densityMap = (int) requireContext().getResources().getDisplayMetrics().density;
+        int screenWMap = ctx.getResources().getDisplayMetrics().widthPixels;
+        int screenHMap = ctx.getResources().getDisplayMetrics().heightPixels;
+        int densityMap = (int) ctx.getResources().getDisplayMetrics().density;
         int maxLeftForMap = Math.max(200, Math.round(screenWMap / (float) densityMap) - 200 - 8);
         int maxTopForMap = Math.max(200, Math.round(screenHMap / (float) densityMap) - 150 - 8);
 
@@ -1237,11 +1192,6 @@ public class SettingsSystemFragment extends Fragment {
                 clamp(current.cornerDp, 0, 60)
         };
 
-        // 预览区：屏幕宽/高用 200dp/360dp（dialog 的预览容器），scale 后显示模拟窗口
-        float density = requireContext().getResources().getDisplayMetrics().density;
-        int previewContainerW = (int) (360 * density); // 估 dialog 的 content 宽
-        int previewContainerH = (int) (200 * density);
-
         // --- 绑定 5 个步进器（支持 +/- 和直接输入数字） ---
         int[] step = new int[] { 2, 2, 2, 2, 2 };
         int[] min = new int[] { 8, 8, 200, 150, 0 };
@@ -1251,19 +1201,44 @@ public class SettingsSystemFragment extends Fragment {
                 R.id.stepper_height, R.id.stepper_corner
         };
 
-        Runnable refreshPreview = () -> applyPreview(framePreview, values[0], values[1],
-                values[2], values[3], values[4], previewContainerW, previewContainerH, density);
+        // 参数变化即写入并实时应用到桌面上的真实悬浮地图
+        Runnable applyLive = () -> {
+            FloatingWindowManager.setMapCustomize(ctx, toCustomize(values));
+            if (activity != null) activity.applyMapFloatCustomizeLive();
+        };
+
+        // 悬浮地图在左侧，调参面板贴右边
+        android.app.Dialog dialog = createCustomizeDialog(dialogView, "悬浮地图窗口自定义", true);
 
         for (int i = 0; i < ids.length; i++) {
             LinearLayout stepper = dialogView.findViewById(ids[i]);
-            bindStepperEditText(stepper, values, i, step[i], min[i], max[i], refreshPreview);
+            bindStepperEditText(stepper, values, i, step[i], min[i], max[i], applyLive);
         }
-        refreshPreview.run();
+
+        dismissSettingsDialog();
+        applyLive.run();
+
+        dialog.setOnDismissListener(d -> {
+            if (!confirmed[0]) {
+                // 取消：恢复原有配置；如果之前没显示悬浮地图则直接关闭
+                FloatingWindowManager.setMapCustomize(ctx,
+                        new FloatingWindowManager.MapCustomize(wasEnabled,
+                                oldValue.topDp, oldValue.leftDp, oldValue.widthDp,
+                                oldValue.heightDp, oldValue.cornerDp));
+                if (FloatingWindowManager.isAmapFloatShowing()) {
+                    FloatingWindowManager.hideAmapFloatMap(ctx);
+                }
+                if (wasShowing) {
+                    FloatingWindowManager.showAmapFloatMap(ctx);
+                }
+            }
+            refreshMapFloatCustomizeStatus();
+        });
 
         // --- 底部按钮 ---
         dialogView.findViewById(R.id.btn_reset).setOnClickListener(v -> {
-            cn.youth996.ui.core.FloatingWindowManager.MapCustomize def =
-                    cn.youth996.ui.core.FloatingWindowManager.getDefaultCustomize(requireContext());
+            FloatingWindowManager.MapCustomize def =
+                    FloatingWindowManager.getDefaultCustomize(ctx);
             values[0] = clamp(def.topDp, 8, maxTopForMap);
             values[1] = clamp(def.leftDp, 8, maxLeftForMap);
             values[2] = clamp(def.widthDp, 200, 2000);
@@ -1275,59 +1250,97 @@ public class SettingsSystemFragment extends Fragment {
                 EditText edit = stepper.findViewById(R.id.text_value);
                 edit.setText(String.valueOf(values[i]));
             }
-            refreshPreview.run();
+            applyLive.run();
         });
 
         dialogView.findViewById(R.id.btn_ok).setOnClickListener(v -> {
-            cn.youth996.ui.core.FloatingWindowManager.MapCustomize newValue =
-                    new cn.youth996.ui.core.FloatingWindowManager.MapCustomize(
-                            true, values[0], values[1], values[2], values[3], values[4]);
-            cn.youth996.ui.core.FloatingWindowManager.setMapCustomize(requireContext(), newValue);
+            confirmed[0] = true;
+            FloatingWindowManager.setMapCustomize(ctx, toCustomize(values));
             refreshMapFloatCustomizeStatus();
-            // 如果悬浮地图正在显示，立即用新参数重建
-            if (cn.youth996.ui.core.FloatingWindowManager.isAmapFloatShowing()) {
-                cn.youth996.ui.core.FloatingWindowManager.hideAmapFloatMap(requireContext());
-                cn.youth996.ui.core.FloatingWindowManager.showAmapFloatMap(requireContext());
-            }
+            if (activity != null) activity.applyMapFloatCustomizeLive();
             dialog.dismiss();
         });
     }
 
     /**
-     * 在预览 FrameLayout 里，根据 dp 值和预览容器尺寸，动态设置模拟悬浮窗的位置/大小/圆角。
-     * 缩放：模拟窗的 dp 值 → 映射到预览容器（取屏宽/预览容器宽度比作为 scale）。
+     * 创建"悬浮调参面板"：小尺寸、靠一侧悬浮，不压暗桌面，
+     * 方便一边看桌面上的真实窗口一边调参数。
+     *
+     * @param panelOnRight true 贴右上角，false 贴左上角（避开被调整的窗口）
      */
-    private static void applyPreview(View previewFrame,
-                                     int topDp, int leftDp, int widthDp, int heightDp, int cornerDp,
-                                     int containerW, int containerH, float density) {
-        // 参考屏幕宽（以设备实际宽度为准），这样 topDp/leftDp/widthDp 是真实设备上的 dp
-        int realScreenW = previewFrame.getResources().getDisplayMetrics().widthPixels;
-        int realScreenH = previewFrame.getResources().getDisplayMetrics().heightPixels;
+    private android.app.Dialog createCustomizeDialog(View dialogView, String title, boolean panelOnRight) {
+        android.app.Dialog dialog = new android.app.Dialog(requireContext(),
+                android.R.style.Theme_Translucent_NoTitleBar);
+        dialog.setContentView(dialogView);
 
-        float scaleX = (float) containerW / realScreenW;
-        float scaleY = (float) containerH / realScreenH;
-        float scale = Math.min(scaleX, scaleY);
+        TextView titleView = dialogView.findViewById(R.id.text_customize_title);
+        if (titleView != null) titleView.setText(title);
+        // 自定义时桌面上直接显示真实窗口，去掉缩放模拟预览区
+        View preview = dialogView.findViewById(R.id.preview_container);
+        if (preview != null) preview.setVisibility(View.GONE);
 
-        int topPx = Math.round(topDp * density * scale);
-        int leftPx = Math.round(leftDp * density * scale);
-        int widthPx = Math.round(widthDp * density * scale);
-        int heightPx = Math.round(heightDp * density * scale);
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.show();
 
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) previewFrame.getLayoutParams();
-        // FrameLayout.LayoutParams 的 x/y 只在 API 19+ 生效，用 marginStart + marginTop 模拟
-        lp.width = widthPx;
-        lp.height = heightPx;
-        lp.setMargins(leftPx, topPx, 0, 0);
-        previewFrame.setLayoutParams(lp);
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            final int margin = Math.round(24 * dm.density);
+            final int panelWidth = Math.min(Math.round(440 * dm.density),
+                    Math.round(dm.widthPixels * 0.42f));
+            final int screenW = dm.widthPixels;
+            window.setLayout(panelWidth, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+            android.view.WindowManager.LayoutParams lp = window.getAttributes();
+            lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+            lp.x = panelOnRight ? screenW - panelWidth - margin : margin;
+            lp.y = margin;
+            window.setAttributes(lp);
 
-        // 圆角（drawable 目前是 card_background_rounded.xml，圆角固定 16dp；
-        // 直接给 FrameLayout 设置 GradientDrawable 覆盖背景）
-        GradientDrawable gd = new GradientDrawable();
-        gd.setShape(GradientDrawable.RECTANGLE);
-        gd.setCornerRadius(Math.max(0, cornerDp) * density);
-        gd.setStroke((int) (1 * density), 0x26000000);
-        gd.setColor(0x331A1A2E);
-        previewFrame.setBackground(gd);
+            // 标题栏可拖动，避免面板挡住正在调整的真实窗口
+            if (titleView != null) {
+                final float[] down = new float[2];
+                final int[] origin = new int[2];
+                titleView.setOnTouchListener((v, event) -> {
+                    switch (event.getActionMasked()) {
+                        case android.view.MotionEvent.ACTION_DOWN:
+                            down[0] = event.getRawX();
+                            down[1] = event.getRawY();
+                            origin[0] = window.getAttributes().x;
+                            origin[1] = window.getAttributes().y;
+                            return true;
+                        case android.view.MotionEvent.ACTION_MOVE:
+                            android.view.WindowManager.LayoutParams p = window.getAttributes();
+                            p.x = Math.max(0, Math.min(screenW - panelWidth,
+                                    origin[0] + Math.round(event.getRawX() - down[0])));
+                            p.y = Math.max(0,
+                                    origin[1] + Math.round(event.getRawY() - down[1]));
+                            window.setAttributes(p);
+                            return true;
+                        default:
+                            return false;
+                    }
+                });
+            }
+        }
+        return dialog;
+    }
+
+    /** 关闭此前的设置弹窗，让桌面上的真实窗口露出来 */
+    private void dismissSettingsDialog() {
+        if (getParentFragment() instanceof SettingsDialogFragment) {
+            ((SettingsDialogFragment) getParentFragment()).dismissAllowingStateLoss();
+        }
+    }
+
+    private MainActivity mainActivity() {
+        return getActivity() instanceof MainActivity ? (MainActivity) getActivity() : null;
+    }
+
+    private static FloatingWindowManager.MapCustomize toCustomize(int[] values) {
+        return new FloatingWindowManager.MapCustomize(true,
+                values[0], values[1], values[2], values[3], values[4]);
     }
 
     private static int clamp(int v, int min, int max) {

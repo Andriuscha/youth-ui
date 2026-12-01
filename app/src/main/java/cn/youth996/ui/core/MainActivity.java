@@ -106,6 +106,9 @@ public class MainActivity extends AppCompatActivity {
     private String appliedMusicPipPackage;
     private String appliedMapPipPackage;
     private String appliedThirdPipPackage;
+
+    // 音乐卡片模式下，用户通过 taskbar 按钮手动隐藏了音乐卡片
+    private boolean musicCardHidden = false;
     
     // ImageView 组件声明
     private ImageView imgBack;
@@ -296,7 +299,9 @@ public class MainActivity extends AppCompatActivity {
         String musicPackage = DesktopCardSettings.getMusicPackage(this);
         boolean musicReady = musicPip && !musicPackage.isEmpty()
                 && !musicPackage.equals(getPackageName());
-        musicCard.setVisibility(musicReady ? View.INVISIBLE : View.VISIBLE);
+        musicCard.setVisibility(musicReady
+                ? View.INVISIBLE
+                : (musicCardHidden ? View.GONE : View.VISIBLE));
         if (musicReady) {
             if (appliedMusicPipPackage != null && !appliedMusicPipPackage.equals(musicPackage)
                     && pip.isShowing(appliedMusicPipPackage)) {
@@ -370,6 +375,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         refreshFloatingMapButtonIcon();
+        refreshMusicButtonIcon();
 
         // 音乐卡片位置/尺寸自定义（在非音乐画中画模式下生效）
         applyMusicCardCustomize();
@@ -2128,8 +2134,110 @@ public class MainActivity extends AppCompatActivity {
             });
         }
 
+        // ==================== 音乐显示/隐藏切换按钮 ====================
+        // 音乐卡片模式：切换音乐卡片显隐
+        // 音乐画中画模式：切换音乐画中画窗口显隐
+        View btnMusicToggle = findViewById(R.id.btn_music_toggle);
+        if (btnMusicToggle != null) {
+            btnMusicToggle.setOnClickListener(v -> toggleMusicVisibility());
+        }
+
         // 初始状态刷新按钮图标
         refreshFloatingMapButtonIcon();
+        refreshMusicButtonIcon();
+    }
+
+    /**
+     * 切换音乐显示：
+     *   - 音乐卡片模式：显隐 music_player_card
+     *   - 音乐画中画模式：显隐音乐画中画窗口
+     */
+    private void toggleMusicVisibility() {
+        String musicPackage = DesktopCardSettings.getMusicPackage(this);
+        boolean musicPip = DesktopCardSettings.isMusicPipMode(this)
+                && !musicPackage.isEmpty()
+                && !musicPackage.equals(getPackageName());
+        if (musicPip) {
+            if (PipDisplayManager.get().isShowing(musicPackage)) {
+                PipDisplayManager.get().hide(musicPackage);
+                appliedMusicPipPackage = null;
+            } else {
+                int[] rect = getMusicPipRect();
+                if (PipDisplayManager.get().show(this, musicPackage,
+                        rect[0], rect[1], rect[2], rect[3])) {
+                    appliedMusicPipPackage = musicPackage;
+                }
+            }
+        } else {
+            View card = findViewById(R.id.music_player_card);
+            if (card != null) {
+                musicCardHidden = card.getVisibility() == View.VISIBLE;
+                card.setVisibility(musicCardHidden ? View.GONE : View.VISIBLE);
+                if (!musicCardHidden) {
+                    applyMusicCardCustomize();
+                }
+            }
+        }
+        refreshMusicButtonIcon();
+    }
+
+    /**
+     * 刷新音乐显隐按钮图标：
+     *   - 正在显示（卡片/画中画） → 音符+斜杠（点击隐藏）
+     *   - 已隐藏                  → 音符（点击显示）
+     */
+    private void refreshMusicButtonIcon() {
+        ImageView img = findViewById(R.id.img_music_state_icon);
+        if (img == null) return;
+        boolean showing;
+        String musicPackage = DesktopCardSettings.getMusicPackage(this);
+        boolean musicPip = DesktopCardSettings.isMusicPipMode(this)
+                && !musicPackage.isEmpty()
+                && !musicPackage.equals(getPackageName());
+        if (musicPip) {
+            showing = PipDisplayManager.get().isShowing(musicPackage);
+        } else {
+            View card = findViewById(R.id.music_player_card);
+            showing = card != null && card.getVisibility() == View.VISIBLE;
+        }
+        img.setImageResource(showing
+                ? R.drawable.ic_nav_music_off
+                : R.drawable.ic_nav_music);
+        int tint = isNightMode()
+                ? getResources().getColor(R.color.icon_tint_dark, getTheme())
+                : getResources().getColor(R.color.icon_tint_light, getTheme());
+        img.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
+    }
+
+    // ==================== 窗口自定义实时预览 ====================
+
+    /** 窗口自定义实时预览：显示音乐卡片并按当前自定义参数应用位置/尺寸 */
+    public void applyMusicCardCustomizeLive() {
+        View card = findViewById(R.id.music_player_card);
+        if (card == null || DesktopCardSettings.isMusicPipMode(this)) return;
+        musicCardHidden = false;
+        card.setVisibility(View.VISIBLE);
+        applyMusicCardCustomize();
+        refreshMusicButtonIcon();
+    }
+
+    /** 窗口自定义实时预览：按当前自定义参数重新显示悬浮地图 */
+    public void applyMapFloatCustomizeLive() {
+        if (FloatingWindowManager.isAmapFloatShowing()) {
+            FloatingWindowManager.hideAmapFloatMap(this);
+        }
+        FloatingWindowManager.showAmapFloatMap(this);
+    }
+
+    /** 窗口自定义实时预览：按当前自定义参数刷新画中画窗口 */
+    public void applyPipCustomizeLive() {
+        applyCardPipWindows();
+    }
+
+    /** 结束窗口自定义：恢复桌面卡片/画中画窗口的显隐状态 */
+    public void restoreDesktopWindowsAfterCustomize() {
+        applyCardPipWindows();
+        refreshMusicButtonIcon();
     }
 
     /**

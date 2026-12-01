@@ -730,6 +730,27 @@
                     android:scaleType="fitCenter" />
             </LinearLayout>
 
+            <!-- 音乐显示/隐藏切换按钮
+                 - 音乐卡片模式：切换音乐卡片的显示/隐藏
+                 - 音乐画中画模式：切换音乐画中画窗口的显示/隐藏
+                 图标由 MainActivity.refreshMusicButtonIcon() 根据当前状态切换 -->
+            <LinearLayout
+                android:id="@+id/btn_music_toggle"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/icon_background_selector">
+
+                <ImageView
+                    android:id="@+id/img_music_state_icon"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:padding="8dp"
+                    android:scaleType="fitCenter" />
+            </LinearLayout>
+
             <!-- 桌面设置按钮（与 taskbar 其他图标一致：48dp 容器 + 34dp 图标） -->
             <LinearLayout
                 android:id="@+id/btn_desktop_settings"
