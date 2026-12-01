@@ -336,9 +336,8 @@
             android:maxLines="1"
             android:ellipsize="end" />
 
-        <!-- 歌词区域：固定 3 行（上一行 + 当前行 + 下一行），不再依赖容器高度动态计算
-             因为音乐卡现在是 overlay + translation 定位，高度测量不稳定。
-             参考叁迪UI：当前行 accent 色 + 上下行淡色小号 + 固定 60dp 高度 -->
+        <!-- 歌词区域：行数由 MusicPlayerManager 按「歌手名下方 → 播放控制上方」的实际可用高度动态计算
+             当前行 17sp accent 色，其余行 13sp 淡色；卡片放大时可显示更多行 -->
         <LinearLayout
             android:id="@+id/layout_lyrics_center"
             android:layout_width="match_parent"

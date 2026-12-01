@@ -49,6 +49,9 @@ public class MusicPlayerManager {
     private List<String> lyricTexts = new ArrayList<>();
     private int lastRenderedIndex = -1;
     private List<String> lastRenderedLyrics = null;
+    private int lastRenderedLineCount = -1;
+    /** 歌词区域最多显示的行数（含当前行），避免超大卡片铺满 */
+    private static final int LYRIC_LINE_MAX = 9;
     private ImageView btnPlayPause;
     private Bitmap btnPlayBitmap;
     private Bitmap btnPauseBitmap;
@@ -344,6 +347,7 @@ public class MusicPlayerManager {
             lyricsContainer.removeAllViews();
             lastRenderedIndex = -1;
             lastRenderedLyrics = null;
+            lastRenderedLineCount = -1;
             updateIslandLyric(null);
             return;
         }
@@ -354,36 +358,93 @@ public class MusicPlayerManager {
 
         updateIslandLyric(lyricTexts.get(currentLyricIndex));
 
-        // 固定 3 行（上 + 当前 + 下），不依赖容器高度测量
+        // 歌词更换或卡片尺寸变化（可用高度变化）时重新渲染
+        int lineCount = computeLyricLineCount();
         if (currentLyricIndex == lastRenderedIndex
-                && lyricTexts == lastRenderedLyrics) {
+                && lyricTexts == lastRenderedLyrics
+                && lineCount == lastRenderedLineCount) {
             return;
         }
         lastRenderedIndex = currentLyricIndex;
         lastRenderedLyrics = lyricTexts;
+        lastRenderedLineCount = lineCount;
 
-        renderLyricLines();
+        renderLyricLines(lineCount);
     }
 
     /**
-     * 固定 3 行歌词渲染：上一行（淡） + 当前行（高亮） + 下一行（淡）
+     * 根据歌词区域到控制按钮之间的实际可用高度，计算能显示多少行
+     * （当前行 17sp，其余行 13sp），默认 3 行。
+     */
+    private int computeLyricLineCount() {
+        int available = computeAvailableLyricHeight();
+        if (available <= 0) {
+            return 3;
+        }
+        int currentH = measureLyricLineHeight(17, 4);
+        int neighborH = measureLyricLineHeight(13, 0);
+        if (currentH <= 0 || neighborH <= 0) {
+            return 3;
+        }
+        int count = 1;
+        int used = currentH;
+        // 上下对称增加，保持当前行居中
+        while (count + 2 <= LYRIC_LINE_MAX && used + neighborH * 2 <= available) {
+            count += 2;
+            used += neighborH * 2;
+        }
+        return count;
+    }
+
+    /** 歌词容器下方到控制按钮上方的可用高度（px），布局未完成时返回 0 */
+    private int computeAvailableLyricHeight() {
+        if (!(lyricsContainer.getParent() instanceof View)) {
+            return 0;
+        }
+        View parent = (View) lyricsContainer.getParent();
+        View controls = parent.findViewById(R.id.layout_music_controls);
+        View artist = parent.findViewById(R.id.text_song_artist_center);
+        if (controls == null || artist == null) {
+            return 0;
+        }
+        // 两侧各留 8dp 边距（容器 marginTop/marginBottom）
+        return controls.getTop() - artist.getBottom() - dpToPx(16);
+    }
+
+    /** 测量指定字号歌词行的实际高度（px） */
+    private int measureLyricLineHeight(int textSizeSp, int verticalPaddingDp) {
+        TextView tv = new TextView(activity);
+        tv.setText("字");
+        tv.setTextSize(textSizeSp);
+        int padding = dpToPx(verticalPaddingDp);
+        tv.setPadding(0, padding, 0, padding);
+        tv.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        return tv.getMeasuredHeight();
+    }
+
+    /**
+     * 按可用行数渲染歌词：当前行（高亮）居中，上下各显示若干行（淡色小号）
      * 参考叁迪UI 音乐卡歌词显示风格
      */
-    private void renderLyricLines() {
+    private void renderLyricLines(int lineCount) {
         lyricsContainer.removeAllViews();
 
         int accentColor = ContextCompat.getColor(activity, R.color.dark_tech_accent);
         int secondaryColor = ContextCompat.getColor(activity, R.color.dark_tech_text_secondary);
         Typeface mediumTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
-        // 3 个索引：上一行（i-1）、当前行（i）、下一行（i+1）
-        int[] indices = new int[] { currentLyricIndex - 1, currentLyricIndex, currentLyricIndex + 1 };
-        for (int idx : indices) {
+        int size = lyricTexts.size();
+        // 当前行始终居中：上下各 (lineCount-1)/2 行，超出歌词范围的行留空占位
+        int start = currentLyricIndex - (lineCount - 1) / 2;
+        int end = start + lineCount;
+
+        for (int idx = start; idx < end; idx++) {
             TextView tv = new TextView(activity);
-            if (idx >= 0 && idx < lyricTexts.size()) {
+            if (idx >= 0 && idx < size) {
                 tv.setText(lyricTexts.get(idx));
             } else {
-                tv.setText(" "); // 占位，保持高度
+                tv.setText(" "); // 占位，保证当前行居中且高度稳定
             }
             tv.setGravity(Gravity.CENTER);
             tv.setSingleLine(true);
