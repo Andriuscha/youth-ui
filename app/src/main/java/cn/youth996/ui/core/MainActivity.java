@@ -2585,6 +2585,57 @@ public class MainActivity extends AppCompatActivity {
         return Math.round(dp * density);
     }
 
+    // ==================== 壁纸自动轮播 ====================
+
+    private final android.os.Handler wallpaperRotateHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable wallpaperRotateTask = new Runnable() {
+        @Override
+        public void run() {
+            rotateWallpaper();
+            scheduleWallpaperRotation();
+        }
+    };
+
+    /** 按设置的时间间隔重新安排壁纸轮播（0 秒表示关闭） */
+    public void scheduleWallpaperRotation() {
+        wallpaperRotateHandler.removeCallbacks(wallpaperRotateTask);
+        int seconds = new cn.youth996.ui.manager.ThemeManager(this).getWallpaperRotateSeconds();
+        if (seconds > 0) {
+            wallpaperRotateHandler.postDelayed(wallpaperRotateTask, seconds * 1000L);
+        }
+    }
+
+    /** 切换到下一张壁纸（内置 + 本地壁纸循环） */
+    private void rotateWallpaper() {
+        cn.youth996.ui.manager.ThemeManager themeManager =
+                new cn.youth996.ui.manager.ThemeManager(this);
+        int builtInCount = cn.youth996.ui.manager.ThemeManager.BUILT_IN_WALLPAPERS.length;
+        java.util.List<android.net.Uri> customs = themeManager.getCustomWallpapers();
+        int total = builtInCount + customs.size();
+        if (total <= 1) {
+            return;
+        }
+
+        android.net.Uri current = themeManager.getWallpaperUri();
+        int position;
+        if (current == null) {
+            position = themeManager.getWallpaperIndex();
+        } else {
+            int index = customs.indexOf(current);
+            position = index >= 0 ? builtInCount + index : 0;
+        }
+
+        int next = (position + 1) % total;
+        if (next < builtInCount) {
+            themeManager.clearWallpaperUri();
+            themeManager.setWallpaperIndex(next);
+        } else {
+            themeManager.setWallpaper(customs.get(next - builtInCount));
+        }
+        cn.youth996.ui.manager.ThemeManager.notifyWallpaperChanged(this);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -2592,6 +2643,7 @@ public class MainActivity extends AppCompatActivity {
         updateTimeDisplay();
         startVehicleStatePolling();
         startNavMonitor();
+        scheduleWallpaperRotation();
         
         // 回到桌面时，如果用户开启了悬浮地图，自动恢复显示
         cn.youth996.ui.core.FloatingWindowManager.resumeAmapFloatMap(this);
@@ -2604,6 +2656,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        wallpaperRotateHandler.removeCallbacks(wallpaperRotateTask);
         stopVehicleStatePolling();
         // 切换到其他应用时，自动隐藏悬浮地图（保留用户开启状态，回桌面会自动恢复）
         cn.youth996.ui.core.FloatingWindowManager.pauseAmapFloatMap(this);

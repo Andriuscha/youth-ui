@@ -97,7 +97,7 @@
                         android:layout_weight="1"
                         android:text="浅色"
                         android:textSize="13sp"
-                        android:textColor="@color/settings_tab_text"
+                        android:textColor="@color/theme_mode_text"
                         android:button="@null"
                         android:background="@drawable/radio_button_selector_dark"
                         android:gravity="center"
@@ -111,7 +111,7 @@
                         android:layout_weight="1"
                         android:text="跟随系统"
                         android:textSize="13sp"
-                        android:textColor="@color/settings_tab_text"
+                        android:textColor="@color/theme_mode_text"
                         android:button="@null"
                         android:background="@drawable/radio_button_selector_dark"
                         android:gravity="center"
@@ -126,7 +126,7 @@
                         android:layout_weight="1"
                         android:text="深色"
                         android:textSize="13sp"
-                        android:textColor="@color/settings_tab_text"
+                        android:textColor="@color/theme_mode_text"
                         android:button="@null"
                         android:background="@drawable/radio_button_selector_dark"
                         android:gravity="center"
@@ -165,7 +165,7 @@
                     android:textSize="13sp"
                     android:textColor="@color/dark_tech_text"
                     android:background="@drawable/button_background_dark"
-                    android:layout_marginEnd="8dp" />
+                    android:layout_marginEnd="4dp" />
 
                 <Button
                     android:id="@+id/btn_gallery_wallpapers"
@@ -176,7 +176,49 @@
                     android:textSize="13sp"
                     android:textColor="@color/dark_tech_text"
                     android:background="@drawable/button_background_dark"
-                    android:layout_marginStart="8dp" />
+                    android:layout_marginStart="4dp"
+                    android:layout_marginEnd="4dp" />
+
+                <Button
+                    android:id="@+id/btn_bing_wallpaper"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="Bing 壁纸"
+                    android:textSize="13sp"
+                    android:textColor="@color/dark_tech_text"
+                    android:background="@drawable/button_background_dark"
+                    android:layout_marginStart="4dp" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/settings_divider"
+                android:layout_marginVertical="16dp" />
+
+            <!-- 自动轮播（单位：秒，0 表示关闭） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:background="@drawable/settings_card_row_bg"
+                android:paddingStart="16dp"
+                android:paddingEnd="12dp"
+                android:paddingVertical="8dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="自动轮播（时间：秒）"
+                    android:textSize="14sp"
+                    android:textColor="@color/dark_tech_text" />
+
+                <include
+                    android:id="@+id/stepper_wallpaper_rotate"
+                    layout="@layout/layout_map_custom_stepper" />
             </LinearLayout>
 
         </LinearLayout>

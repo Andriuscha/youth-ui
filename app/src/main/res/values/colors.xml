@@ -42,6 +42,8 @@
     <!-- 注意：settings_tab_text 是 ColorStateList 资源，在 color/settings_tab_text.xml，
          不要在 colors.xml 里塞同名硬编码 color，否则 duplicate resource。 -->
     <color name="settings_tab_text_checked">#0076B5</color>
+    <!-- 主题模式选中项的文字色：与强调色底形成对比，避免同色看不见 -->
+    <color name="theme_mode_text_checked">#0A1220</color>
     <color name="settings_divider">#1A1A1A1A</color>
     <!-- 设置页右侧"进入"小箭头（caret）：日间深色、夜间白色 -->
     <color name="settings_caret_color">#556272</color>

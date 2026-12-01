@@ -8,7 +8,10 @@ import android.graphics.BitmapFactory;
 import android.net.Uri;
 
 import androidx.appcompat.app.AppCompatDelegate;
+import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,6 +49,18 @@ public class ThemeManager {
 
     /** 壁纸URI键 - 存储壁纸图片的URI */
     private static final String KEY_WALLPAPER_URI = "wallpaper_uri";
+
+    /** 自定义壁纸列表键 - 存储已添加到壁纸列表的本地图片URI（换行分隔） */
+    private static final String KEY_CUSTOM_WALLPAPERS = "custom_wallpapers";
+
+    /** 已使用过的 Bing 壁纸地址键 - 轮换使用，避免每次都是同一张 */
+    private static final String KEY_BING_USED_URLS = "bing_used_urls";
+
+    /** 壁纸自动轮播间隔键 - 单位秒，0 表示关闭 */
+    private static final String KEY_WALLPAPER_ROTATE_SECONDS = "wallpaper_rotate_seconds";
+
+    /** 旧版本壁纸自动轮播间隔键 - 单位分钟（仅用于读取时换算，不再写入） */
+    private static final String KEY_WALLPAPER_ROTATE_MINUTES = "wallpaper_rotate_minutes";
 
     /** 内置壁纸索引键 - 存储当前选中的内置壁纸 */
     private static final String KEY_WALLPAPER_INDEX = "wallpaper_index";
@@ -148,6 +163,216 @@ public class ThemeManager {
             return 0;
         }
         return index;
+    }
+
+    /**
+     * 获取已添加到壁纸列表的本地壁纸
+     *
+     * @return 本地壁纸URI列表（按添加顺序）
+     */
+    public List<Uri> getCustomWallpapers() {
+        List<Uri> list = new ArrayList<>();
+        String raw = prefs.getString(KEY_CUSTOM_WALLPAPERS, null);
+        if (raw == null || raw.isEmpty()) {
+            return list;
+        }
+        for (String item : raw.split("\n")) {
+            if (!item.isEmpty()) {
+                list.add(Uri.parse(item));
+            }
+        }
+        return list;
+    }
+
+    /**
+     * 添加本地壁纸到壁纸列表（自动去重）
+     *
+     * @param uri 本地图片URI
+     * @return true 表示新增成功，false 表示已存在或参数为空
+     */
+    public boolean addCustomWallpaper(Uri uri) {
+        if (uri == null) {
+            return false;
+        }
+        List<Uri> list = getCustomWallpapers();
+        if (list.contains(uri)) {
+            return false;
+        }
+        list.add(uri);
+        saveCustomWallpapers(list);
+        return true;
+    }
+
+    /**
+     * 从壁纸列表中删除一张本地壁纸，同时删除本地副本文件；
+     * 如果删除的是当前正在使用的壁纸，则恢复为默认壁纸。
+     *
+     * @param uri 本地壁纸URI
+     * @return true 表示删除成功
+     */
+    public boolean removeCustomWallpaper(Uri uri) {
+        if (uri == null) {
+            return false;
+        }
+        List<Uri> list = getCustomWallpapers();
+        if (!list.remove(uri)) {
+            return false;
+        }
+        saveCustomWallpapers(list);
+
+        // 删除导入时复制到壁纸目录的本地副本
+        if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+            File file = new File(uri.getPath());
+            File parent = file.getParentFile();
+            if (parent != null && "wallpapers".equals(parent.getName()) && file.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        }
+
+        boolean wasCurrent = uri.equals(getWallpaperUri());
+        if (wasCurrent) {
+            clearWallpaperUri();
+            setWallpaperIndex(0);
+        }
+        return wasCurrent;
+    }
+
+    /** 保存本地壁纸列表 */
+    private void saveCustomWallpapers(List<Uri> list) {
+        StringBuilder sb = new StringBuilder();
+        for (Uri item : list) {
+            if (sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append(item.toString());
+        }
+        prefs.edit().putString(KEY_CUSTOM_WALLPAPERS, sb.toString()).apply();
+    }
+
+    /**
+     * 把本地选择的图片复制到应用外部存储目录（Android/data/包名/files/Pictures/wallpapers），
+     * 该目录在文件管理器中可直接查看，之后壁纸列表和桌面只依赖这份本地副本，
+     * 原文件删除/移动也不受影响。外部目录不可用时回退到内部私有目录。
+     *
+     * @param context 上下文
+     * @param source  用户选择的图片URI
+     * @return 本地副本的 file URI；导入失败返回 null
+     */
+    public Uri importWallpaper(Context context, Uri source) {
+        if (source == null) {
+            return null;
+        }
+        try (InputStream in = context.getContentResolver().openInputStream(source)) {
+            return saveWallpaperStream(context, in);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 下载网络壁纸（如 Bing 每日壁纸）并保存到本地壁纸目录。
+     *
+     * @param context   上下文
+     * @param imageUrl 图片地址
+     * @return 本地副本的 file URI；下载失败返回 null
+     */
+    public Uri importWallpaperFromUrl(Context context, String imageUrl) {
+        if (imageUrl == null || imageUrl.isEmpty()) {
+            return null;
+        }
+        java.net.HttpURLConnection connection = null;
+        try {
+            connection = (java.net.HttpURLConnection) new java.net.URL(imageUrl).openConnection();
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(15000);
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0");
+            if (connection.getResponseCode() != 200) {
+                return null;
+            }
+            return saveWallpaperStream(context, connection.getInputStream());
+        } catch (IOException e) {
+            return null;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    /** 把输入流写入壁纸目录，返回本地 file URI */
+    private Uri saveWallpaperStream(Context context, InputStream in) {
+        if (in == null) {
+            return null;
+        }
+        File base = context.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES);
+        if (base == null) {
+            base = context.getFilesDir();
+        }
+        File dir = new File(base, "wallpapers");
+        if (!dir.exists() && !dir.mkdirs()) {
+            return null;
+        }
+        File target = new File(dir, "wall_" + System.currentTimeMillis() + ".jpg");
+        try (InputStream input = in;
+             FileOutputStream out = new FileOutputStream(target)) {
+            byte[] buffer = new byte[8192];
+            int len;
+            while ((len = input.read(buffer)) > 0) {
+                out.write(buffer, 0, len);
+            }
+        } catch (IOException e) {
+            // 写入失败时清理半成品文件
+            if (target.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                target.delete();
+            }
+            return null;
+        }
+        return Uri.fromFile(target);
+    }
+
+    /**
+     * 获取壁纸自动轮播间隔
+     *
+     * 兼容旧版本按分钟保存的配置：读取到秒值不存在时用旧的分钟值换算。
+     *
+     * @return 秒数，0 表示不自动轮播
+     */
+    public int getWallpaperRotateSeconds() {
+        int seconds = prefs.getInt(KEY_WALLPAPER_ROTATE_SECONDS, -1);
+        if (seconds < 0) {
+            seconds = prefs.getInt(KEY_WALLPAPER_ROTATE_MINUTES, 0) * 60;
+            prefs.edit().putInt(KEY_WALLPAPER_ROTATE_SECONDS, seconds).apply();
+        }
+        return seconds;
+    }
+
+    /**
+     * 设置壁纸自动轮播间隔
+     *
+     * @param seconds 秒数，0 表示关闭
+     */
+    public void setWallpaperRotateSeconds(int seconds) {
+        prefs.edit().putInt(KEY_WALLPAPER_ROTATE_SECONDS, Math.max(0, seconds)).apply();
+    }
+
+    /** 获取已使用过的 Bing 壁纸地址集合 */
+    public java.util.Set<String> getUsedBingWallpapers() {
+        return new java.util.HashSet<>(
+                prefs.getStringSet(KEY_BING_USED_URLS, new java.util.HashSet<>()));
+    }
+
+    /** 记录一张 Bing 壁纸已使用，后续优先切换其它图片 */
+    public void markBingWallpaperUsed(String url) {
+        java.util.Set<String> used = getUsedBingWallpapers();
+        used.add(url);
+        prefs.edit().putStringSet(KEY_BING_USED_URLS, used).apply();
+    }
+
+    /** 清空 Bing 壁纸使用记录（所有图片都轮换过一遍后重新开始） */
+    public void clearUsedBingWallpapers() {
+        prefs.edit().remove(KEY_BING_USED_URLS).apply();
     }
 
     /**
