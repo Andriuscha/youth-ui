@@ -8,7 +8,7 @@
 
 ### 1. 桌面主页
 
-![轻语桌面主页](docs/screenshots/desktop-home.png)
+![轻语桌面主页](docs/screenshots/desktop-home.jpg)
 
 - **顶部状态栏**：小迪语音入口、挡位（P/R/N/D）、电量与续航（如 58% / 258km）、Wi‑Fi、蓝牙、4G 信号、行车记录仪状态与时间
 - **中央信息组件**：大字号时间、公历与农历日期、星期，右侧显示城市、天气与温度（如「上海 阴 20°C」）
@@ -18,7 +18,7 @@
 
 ### 2. 导航 + 音乐双栏
 
-![导航与音乐双栏](docs/screenshots/desktop-map-music.png)
+![导航与音乐双栏](docs/screenshots/desktop-map-music.jpg)
 
 - **左侧高德地图卡片**：目的地搜索框、充电 / 洗车 / 美食 / 更多快捷入口、「回家 8 分钟」通勤卡片、回家 / 去公司一键导航、常去地点与搜索历史
 - **地图悬浮控件**：反馈、3D 车首、缩放、离线地图、比例尺与温度等信息叠加在地图上
@@ -30,14 +30,14 @@
 
 三栏布局下，地图缩窄到左栏，中间栏用于应用画中画或手机投屏，右侧保留音乐卡片。
 
-![三栏布局：等待手机投屏](docs/screenshots/layout-three-wait-cast.png)
+![三栏布局：等待手机投屏](docs/screenshots/layout-three-wait-cast.jpg)
 
 - 左栏：高德地图画中画，显示转向距离、剩余里程、预计到达时间与到达时间
 - 中栏：手机投屏卡片，未连接时显示车机地址（如 `192.168.100.101:9010`）与「等待连接」
 - 右栏：QQ 音乐完整播放卡片
 - 底部任务栏保留导航、迷你音乐、车控、胎压与常用应用卡片
 
-![三栏布局：投屏中](docs/screenshots/layout-three-casting.png)
+![三栏布局：投屏中](docs/screenshots/layout-three-casting.jpg)
 
 - 手机连接同一热点后，可在手机端自动扫描车机，画面实时显示在中间卡片
 - 投屏中可切换全屏、调整画面比例与显示方式，地图与音乐仍可正常使用
@@ -109,7 +109,7 @@
 
 ### 基本设置
 
-![基本设置](docs/screenshots/settings-basic.png)
+![基本设置](docs/screenshots/settings-basic.jpg)
 
 - 时间组件显示：一直隐藏 / 动态显示 / 固定显示
 - 时间组件位置：左侧 / 右侧
@@ -118,7 +118,7 @@
 
 ### 主题壁纸
 
-![主题壁纸](docs/screenshots/settings-theme.png)
+![主题壁纸](docs/screenshots/settings-theme.jpg)
 
 - 当前壁纸预览
 - 内置壁纸选择，支持导入相册图片或视频作为动态壁纸
@@ -126,7 +126,7 @@
 
 ### 系统设置
 
-![系统设置：初始化](docs/screenshots/settings-system-init.png)
+![系统设置：初始化](docs/screenshots/settings-system-init.jpg)
 
 - **初始化设置**：ADB 授权、注册为默认桌面、通知权限
 - **地图设置**：默认地图、地图画中画模式、地图画中画窗口自定义、悬浮地图窗口自定义
@@ -134,14 +134,14 @@
 - **显示设置**：状态栏、导航栏、屏幕常亮
 - **布局设置**：二栏 / 三栏布局、第三栏内容（应用画中画 / 手机投屏）
 
-![系统设置：地图与音乐](docs/screenshots/settings-system-media.png)
+![系统设置：地图与音乐](docs/screenshots/settings-system-media.jpg)
 
 - 默认地图（示例：`com.autonavi.amapauto`）
 - 地图画中画模式开关
 - 悬浮地图窗口自定义（示例：`top=40dp left=20dp 900x550dp`）
 - 默认音乐（示例：`com.tencent.qqmusiccar`）
 
-![系统设置：显示与布局](docs/screenshots/settings-system-layout.png)
+![系统设置：显示与布局](docs/screenshots/settings-system-layout.jpg)
 
 - 状态栏、导航栏、屏幕常亮开关
 - 布局模式：二栏布局 / 三栏布局
