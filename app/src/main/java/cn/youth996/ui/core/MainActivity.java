@@ -42,6 +42,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.VideoView;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
@@ -227,6 +228,10 @@ public class MainActivity extends AppCompatActivity {
     // 壁纸相关
     private int currentWallpaperIndex = 0;
     private ImageView wallpaperImageView;
+    /** 动态壁纸：GIF 图层 */
+    private ImageView wallpaperGifView;
+    /** 动态壁纸：视频图层 */
+    private VideoView wallpaperVideoView;
     private GestureDetector gestureDetector;
     private ThemeManager themeManager;
     private BroadcastReceiver wallpaperReceiver;
@@ -1596,6 +1601,25 @@ public class MainActivity extends AppCompatActivity {
         // 将壁纸添加到容器底部
         desktopContainer.addView(wallpaperImageView, 0);
 
+        // 动态壁纸 GIF 图层（静态壁纸之上、遮罩之下）
+        wallpaperGifView = new ImageView(this);
+        wallpaperGifView.setLayoutParams(new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+        wallpaperGifView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        wallpaperGifView.setVisibility(View.GONE);
+        desktopContainer.addView(wallpaperGifView, 1);
+
+        // 动态壁纸视频图层
+        wallpaperVideoView = new VideoView(this);
+        wallpaperVideoView.setLayoutParams(new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+        wallpaperVideoView.setVisibility(View.GONE);
+        desktopContainer.addView(wallpaperVideoView, 2);
+
         // 在壁纸上加一层半透明遮罩，保证上方所有 UI 元素（导航、图标、文字）
         // 在浅色 / 深色壁纸上都有足够对比度
         View scrim = new View(this);
@@ -1605,7 +1629,7 @@ public class MainActivity extends AppCompatActivity {
         );
         scrim.setLayoutParams(scrimParams);
         scrim.setBackgroundResource(R.drawable.wallpaper_scrim_layer);
-        desktopContainer.addView(scrim, 1);
+        desktopContainer.addView(scrim, 3);
 
         // 读取已保存的壁纸并应用
         if (themeManager == null) {
@@ -1650,7 +1674,27 @@ public class MainActivity extends AppCompatActivity {
         if (themeManager == null) {
             themeManager = new ThemeManager(this);
         }
-        
+
+        // 动态壁纸优先：视频循环播放，GIF 用 Glide 播放
+        Uri dynamicUri = themeManager.getDynamicWallpaper();
+        if (dynamicUri != null) {
+            if (isGifWallpaper(dynamicUri)) {
+                stopVideoWallpaper();
+                if (wallpaperGifView != null) {
+                    wallpaperGifView.setVisibility(View.VISIBLE);
+                    Glide.with(this).load(dynamicUri).centerCrop().into(wallpaperGifView);
+                }
+            } else {
+                if (wallpaperGifView != null) {
+                    Glide.with(this).clear(wallpaperGifView);
+                    wallpaperGifView.setVisibility(View.GONE);
+                }
+                playVideoWallpaper(dynamicUri);
+            }
+            return;
+        }
+        stopDynamicWallpaperLayers();
+
         Uri customUri = themeManager.getWallpaperUri();
         if (customUri != null) {
             currentWallpaperIndex = themeManager.getWallpaperIndex();
@@ -1664,6 +1708,54 @@ public class MainActivity extends AppCompatActivity {
             .centerCrop()
             .into(wallpaperImageView);
     }
+
+    /** 判断动态壁纸是否为 GIF */
+    private boolean isGifWallpaper(Uri uri) {
+        String type = null;
+        try {
+            type = getContentResolver().getType(uri);
+        } catch (Exception ignored) {
+        }
+        if (type != null) {
+            return type.contains("gif");
+        }
+        String path = uri.getPath();
+        return path != null && path.toLowerCase(Locale.ROOT).endsWith(".gif");
+    }
+
+    /** 播放视频壁纸：静音循环 */
+    private void playVideoWallpaper(Uri uri) {
+        if (wallpaperVideoView == null) {
+            return;
+        }
+        wallpaperVideoView.setVisibility(View.VISIBLE);
+        wallpaperVideoView.setVideoURI(uri);
+        wallpaperVideoView.setOnPreparedListener(mp -> {
+            mp.setLooping(true);
+            mp.setVolume(0f, 0f);
+            wallpaperVideoView.start();
+        });
+    }
+
+    /** 暂停并隐藏视频壁纸 */
+    private void stopVideoWallpaper() {
+        if (wallpaperVideoView == null) {
+            return;
+        }
+        if (wallpaperVideoView.isPlaying()) {
+            wallpaperVideoView.pause();
+        }
+        wallpaperVideoView.setVisibility(View.GONE);
+    }
+
+    /** 隐藏所有动态壁纸图层（切回静态壁纸时调用） */
+    private void stopDynamicWallpaperLayers() {
+        stopVideoWallpaper();
+        if (wallpaperGifView != null) {
+            Glide.with(this).clear(wallpaperGifView);
+            wallpaperGifView.setVisibility(View.GONE);
+        }
+    }
     
     /**
      * 设置内置壁纸并持久化
@@ -1676,7 +1768,8 @@ public class MainActivity extends AppCompatActivity {
         if (themeManager == null) {
             themeManager = new ThemeManager(this);
         }
-        // 手动切换内置壁纸时，取消之前从相册选择的自定义壁纸
+        // 手动切换内置壁纸时，取消之前从相册选择的自定义壁纸和动态壁纸
+        themeManager.clearDynamicWallpaper();
         themeManager.clearWallpaperUri();
         themeManager.setWallpaperIndex(index);
         applyWallpaper();
@@ -2954,6 +3047,10 @@ public class MainActivity extends AppCompatActivity {
         cn.youth996.ui.service.GlobalBarService.sync(this);
         hideSystemUI();
         updateTimeDisplay();
+        // 回到桌面时恢复动态壁纸播放
+        if (wallpaperVideoView != null && wallpaperVideoView.getVisibility() == View.VISIBLE) {
+            wallpaperVideoView.start();
+        }
         startVehicleStatePolling();
         startNavMonitor();
         scheduleWallpaperRotation();
@@ -2976,6 +3073,10 @@ public class MainActivity extends AppCompatActivity {
         super.onPause();
         // 离开桌面（切到其它应用）时显示全局状态栏/导航栏
         cn.youth996.ui.service.GlobalBarService.setDesktopForeground(false);
+        // 离开桌面时暂停动态视频壁纸，节省资源
+        if (wallpaperVideoView != null && wallpaperVideoView.isPlaying()) {
+            wallpaperVideoView.pause();
+        }
         wallpaperRotateHandler.removeCallbacks(wallpaperRotateTask);
         stopVehicleStatePolling();
         // 切换到其他应用时，自动隐藏悬浮地图（保留用户开启状态，回桌面会自动恢复）

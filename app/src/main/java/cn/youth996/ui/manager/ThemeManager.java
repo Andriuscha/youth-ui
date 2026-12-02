@@ -53,6 +53,9 @@ public class ThemeManager {
     /** 自定义壁纸列表键 - 存储已添加到壁纸列表的本地图片URI（换行分隔） */
     private static final String KEY_CUSTOM_WALLPAPERS = "custom_wallpapers";
 
+    /** 动态壁纸URI键 - 存储视频/GIF 动态壁纸（优先于静态壁纸显示） */
+    private static final String KEY_DYNAMIC_WALLPAPER = "dynamic_wallpaper_uri";
+
     /** 已使用过的 Bing 壁纸地址键 - 轮换使用，避免每次都是同一张 */
     private static final String KEY_BING_USED_URLS = "bing_used_urls";
 
@@ -300,8 +303,80 @@ public class ThemeManager {
         }
     }
 
+    /**
+     * 导入动态壁纸（视频 / GIF）到本地壁纸目录。
+     * 保留正确扩展名，便于播放器识别格式。
+     *
+     * @param context 上下文
+     * @param source  用户选择的视频/GIF URI
+     * @return 本地副本 file URI；导入失败返回 null
+     */
+    public Uri importDynamicWallpaper(Context context, Uri source) {
+        if (source == null) {
+            return null;
+        }
+        String extension = ".mp4";
+        String type = null;
+        try {
+            type = context.getContentResolver().getType(source);
+        } catch (Exception ignored) {
+        }
+        if (type != null) {
+            if (type.contains("gif")) {
+                extension = ".gif";
+            } else if (type.startsWith("video/")) {
+                int slash = type.indexOf('/');
+                if (slash > 0 && slash < type.length() - 1) {
+                    extension = "." + type.substring(slash + 1);
+                }
+            }
+        }
+        try (InputStream in = context.getContentResolver().openInputStream(source)) {
+            return saveWallpaperStream(context, in, extension);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** 获取当前动态壁纸（视频/GIF），未设置时返回 null */
+    public Uri getDynamicWallpaper() {
+        String raw = prefs.getString(KEY_DYNAMIC_WALLPAPER, null);
+        if (raw == null || raw.isEmpty()) {
+            return null;
+        }
+        return Uri.parse(raw);
+    }
+
+    /** 设置动态壁纸（视频/GIF） */
+    public void setDynamicWallpaper(Uri uri) {
+        if (uri == null) {
+            clearDynamicWallpaper();
+            return;
+        }
+        prefs.edit().putString(KEY_DYNAMIC_WALLPAPER, uri.toString()).apply();
+    }
+
+    /** 清除动态壁纸，同时删除本地副本文件 */
+    public void clearDynamicWallpaper() {
+        Uri current = getDynamicWallpaper();
+        prefs.edit().remove(KEY_DYNAMIC_WALLPAPER).apply();
+        if (current != null && "file".equals(current.getScheme()) && current.getPath() != null) {
+            File file = new File(current.getPath());
+            File parent = file.getParentFile();
+            if (parent != null && "wallpapers".equals(parent.getName()) && file.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        }
+    }
+
     /** 把输入流写入壁纸目录，返回本地 file URI */
     private Uri saveWallpaperStream(Context context, InputStream in) {
+        return saveWallpaperStream(context, in, ".jpg");
+    }
+
+    /** 把输入流写入壁纸目录（指定扩展名），返回本地 file URI */
+    private Uri saveWallpaperStream(Context context, InputStream in, String extension) {
         if (in == null) {
             return null;
         }
@@ -313,7 +388,7 @@ public class ThemeManager {
         if (!dir.exists() && !dir.mkdirs()) {
             return null;
         }
-        File target = new File(dir, "wall_" + System.currentTimeMillis() + ".jpg");
+        File target = new File(dir, "wall_" + System.currentTimeMillis() + extension);
         try (InputStream input = in;
              FileOutputStream out = new FileOutputStream(target)) {
             byte[] buffer = new byte[8192];

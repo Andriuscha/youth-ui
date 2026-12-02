@@ -46,6 +46,7 @@ public class SettingsThemeFragment extends Fragment {
     private Button btnSystemWallpapers;
     private Button btnGalleryWallpapers;
     private Button btnBingWallpaper;
+    private Button btnDynamicWallpaper;
 
     /** 自动轮播间隔（秒），0 表示关闭 */
     private final int[] rotateSeconds = new int[]{0};
@@ -59,6 +60,10 @@ public class SettingsThemeFragment extends Fragment {
 
     private final ActivityResultLauncher<String[]> galleryLauncher =
         registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onGalleryPicked);
+
+    /** 选择动态壁纸：视频或 GIF */
+    private final ActivityResultLauncher<String[]> dynamicWallpaperLauncher =
+        registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onDynamicWallpaperPicked);
 
     @Nullable
     @Override
@@ -97,6 +102,7 @@ public class SettingsThemeFragment extends Fragment {
         btnSystemWallpapers = view.findViewById(R.id.btn_system_wallpapers);
         btnGalleryWallpapers = view.findViewById(R.id.btn_gallery_wallpapers);
         btnBingWallpaper = view.findViewById(R.id.btn_bing_wallpaper);
+        btnDynamicWallpaper = view.findViewById(R.id.btn_dynamic_wallpaper);
     }
 
     private void setupWallpaperList() {
@@ -153,6 +159,7 @@ public class SettingsThemeFragment extends Fragment {
 
         if (btnSystemWallpapers != null) {
             btnSystemWallpapers.setOnClickListener(v -> {
+                getThemeManager().clearDynamicWallpaper();
                 getThemeManager().clearWallpaperUri();
                 getThemeManager().setWallpaperIndex(0);
                 ThemeManager.notifyWallpaperChanged(requireContext());
@@ -167,6 +174,11 @@ public class SettingsThemeFragment extends Fragment {
 
         if (btnBingWallpaper != null) {
             btnBingWallpaper.setOnClickListener(v -> fetchBingWallpaper());
+        }
+
+        if (btnDynamicWallpaper != null) {
+            btnDynamicWallpaper.setOnClickListener(v ->
+                dynamicWallpaperLauncher.launch(new String[]{"video/*", "image/gif"}));
         }
 
         bindRotateStepper();
@@ -267,6 +279,7 @@ public class SettingsThemeFragment extends Fragment {
                 }
                 getThemeManager().addCustomWallpaper(local);
                 customWallpapers = getThemeManager().getCustomWallpapers();
+                getThemeManager().clearDynamicWallpaper();
                 getThemeManager().setWallpaper(local);
                 ThemeManager.notifyWallpaperChanged(requireContext());
                 if (adapter != null) {
@@ -345,6 +358,36 @@ public class SettingsThemeFragment extends Fragment {
         }
     }
 
+    /**
+     * 选择动态壁纸（视频 / GIF）：复制到本地壁纸目录并立即应用
+     */
+    private void onDynamicWallpaperPicked(@Nullable Uri uri) {
+        if (uri == null || getContext() == null) {
+            return;
+        }
+        final Context appContext = requireContext().getApplicationContext();
+        final android.os.Handler mainHandler =
+                new android.os.Handler(android.os.Looper.getMainLooper());
+        Toast.makeText(requireContext(), "正在导入动态壁纸…", Toast.LENGTH_SHORT).show();
+
+        new Thread(() -> {
+            Uri local = new ThemeManager(appContext).importDynamicWallpaper(appContext, uri);
+            mainHandler.post(() -> {
+                if (!isAdded() || getContext() == null) {
+                    return;
+                }
+                if (local == null) {
+                    Toast.makeText(requireContext(), "动态壁纸导入失败", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                getThemeManager().setDynamicWallpaper(local);
+                ThemeManager.notifyWallpaperChanged(requireContext());
+                updateWallpaperPreview();
+                Toast.makeText(requireContext(), "动态壁纸已应用", Toast.LENGTH_SHORT).show();
+            });
+        }, "dynamic-wallpaper").start();
+    }
+
     private void onGalleryPicked(@Nullable Uri uri) {
         if (uri == null) {
             return;
@@ -358,6 +401,7 @@ public class SettingsThemeFragment extends Fragment {
         // 添加到壁纸列表并立即应用
         boolean added = getThemeManager().addCustomWallpaper(localUri);
         customWallpapers = getThemeManager().getCustomWallpapers();
+        getThemeManager().clearDynamicWallpaper();
         getThemeManager().setWallpaper(localUri);
         ThemeManager.notifyWallpaperChanged(requireContext());
         if (adapter != null) {
@@ -369,6 +413,7 @@ public class SettingsThemeFragment extends Fragment {
     }
 
     private void selectBuiltInWallpaper(int index) {
+        getThemeManager().clearDynamicWallpaper();
         getThemeManager().clearWallpaperUri();
         getThemeManager().setWallpaperIndex(index);
         ThemeManager.notifyWallpaperChanged(requireContext());
@@ -398,6 +443,7 @@ public class SettingsThemeFragment extends Fragment {
 
     /** 应用列表中的本地壁纸 */
     private void applyCustomWallpaper(Uri uri) {
+        getThemeManager().clearDynamicWallpaper();
         getThemeManager().setWallpaper(uri);
         ThemeManager.notifyWallpaperChanged(requireContext());
         if (adapter != null) {
@@ -411,10 +457,16 @@ public class SettingsThemeFragment extends Fragment {
         if (imgCurrentWallpaper == null) {
             return;
         }
+        Uri dynamicUri = getThemeManager().getDynamicWallpaper();
         Uri customUri = getThemeManager().getWallpaperUri();
-        Object source = customUri != null
-            ? customUri
-            : ThemeManager.getBuiltInWallpaperUri(getThemeManager().getWallpaperIndex());
+        Object source;
+        if (dynamicUri != null) {
+            source = dynamicUri;
+        } else if (customUri != null) {
+            source = customUri;
+        } else {
+            source = ThemeManager.getBuiltInWallpaperUri(getThemeManager().getWallpaperIndex());
+        }
 
         Glide.with(this).load(source).centerCrop().into(imgCurrentWallpaper);
     }
