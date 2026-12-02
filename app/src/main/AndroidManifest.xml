@@ -33,6 +33,8 @@
     <uses-permission android:name="android.permission.AUDIO_FOCUS"/>
     <uses-permission android:name="android.permission.READ_LOGS"/>
     <uses-permission android:name="com.icoolme.android.weather.bydauto.READ_CONTENTPROVIDER"/>
+    <!-- 比亚迪语音助手：允许第三方桌面唤醒小迪 -->
+    <uses-permission android:name="com.android.permission.StartVoice_From_Launcher"/>
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
     <uses-permission android:name="android.permission.FORCE_STOP_PACKAGES"/>
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES"/>

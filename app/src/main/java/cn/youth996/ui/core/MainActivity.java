@@ -116,6 +116,9 @@ public class MainActivity extends AppCompatActivity {
 
     // 音乐卡片模式下，用户通过 taskbar 按钮手动隐藏了音乐卡片
     private boolean musicCardHidden = false;
+
+    // 三栏投屏模式下，用户通过 taskbar 按钮手动隐藏了投屏卡片
+    private boolean castCardHidden = false;
     
     // ImageView 组件声明
     private ImageView imgBack;
@@ -423,7 +426,7 @@ public class MainActivity extends AppCompatActivity {
 
         // 第三栏内容：手机投屏（与第三栏应用画中画互斥）
         CastDisplayManager cast = CastDisplayManager.get();
-        if (castMode) {
+        if (castMode && !castCardHidden) {
             int[] rect = getPipRect(THIRD_PIP_RECT);
             cast.attach(this, desktopContainer, () -> {
                 // 用户点卡片关闭：回退为第三栏应用画中画
@@ -434,9 +437,14 @@ public class MainActivity extends AppCompatActivity {
             cast.show(rect[0], rect[1], rect[2], rect[3]);
         } else {
             cast.hide();
+            if (!castMode) {
+                // 退出投屏模式后重置手动隐藏状态，下次切回投屏时正常显示
+                castCardHidden = false;
+            }
         }
 
         refreshFloatingMapButtonIcon();
+        refreshCastButtonIcon();
         refreshMusicButtonIcon();
 
         // 音乐卡片位置/尺寸自定义（在非音乐画中画模式下生效）
@@ -447,39 +455,18 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 调整天气组件位置：
-     * 默认在右侧，时间组件切到右侧时天气自动换到左侧；
-     * 在右侧时还要让出音乐卡片宽度，卡片隐藏或画中画模式下贴近右上角。
+     * 天气组件固定在桌面水平居中位置，不再随音乐卡片或时间组件的位置移动。
      */
     private void updateWeatherWidgetPosition() {
         View widget = findViewById(R.id.layout_weather_widget);
         if (widget == null) {
             return;
         }
-        SharedPreferences prefs = getSharedPreferences(BASIC_PREFS_NAME, MODE_PRIVATE);
-        boolean weatherRight = !prefs.getBoolean(KEY_TIME_WIDGET_RIGHT, false);
-
-        View musicCard = findViewById(R.id.music_player_card);
-        boolean cardVisible = musicCard != null && musicCard.getVisibility() == View.VISIBLE;
-        float density = getResources().getDisplayMetrics().density;
-        int margin;
-        if (weatherRight) {
-            margin = Math.round(24 * density);
-            if (cardVisible) {
-                int cardWidth = musicCard.getWidth();
-                if (cardWidth <= 0) {
-                    cardWidth = getResources().getDimensionPixelSize(R.dimen.music_card_width);
-                }
-                margin = cardWidth + Math.round(40 * density);
-            }
-        } else {
-            margin = Math.round(96 * density);
-        }
         FrameLayout.LayoutParams params =
                 (FrameLayout.LayoutParams) widget.getLayoutParams();
-        params.gravity = (weatherRight ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL;
-        params.setMarginStart(weatherRight ? 0 : margin);
-        params.setMarginEnd(weatherRight ? margin : 0);
+        params.gravity = Gravity.CENTER;
+        params.setMarginStart(0);
+        params.setMarginEnd(0);
         widget.setLayoutParams(params);
     }
 
@@ -1890,8 +1877,8 @@ public class MainActivity extends AppCompatActivity {
      * 从 assets 目录加载状态栏图标
      */
     private void loadStatusBarIcons() {
-        // 加载语音助手图标
-        loadUiIcon("webui/img/statusbar/statusbar_intelligent_voice.png", imgVoiceAssistant);
+        // 加载语音助手图标（图标本身是彩色渐变，不能套单色染色）
+        loadImageFromAssets("webui/img/statusbar/statusbar_intelligent_voice.png", imgVoiceAssistant);
         
         // 加载 WiFi 图标
         loadUiIcon("webui/img/statusbar/statusbar_wifi_4.png", imgWifi);
@@ -2327,12 +2314,24 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * 唤醒比亚迪语音助手（小迪）。
+     * 使用语音助手内置的第三方桌面唤醒广播；直接启动 MainActivity 只会打开设置页。
+     */
+    private void wakeVoiceAssistant() {
+        Intent intent = new Intent("com.intent.action.StartVoice_From_Launcher");
+        intent.setPackage("com.byd.autovoice");
+        try {
+            sendBroadcast(intent);
+        } catch (Exception e) {
+            Log.w("MainActivity", "唤醒语音助手失败", e);
+        }
+    }
+
     private void setupClickListeners() {
         // 语音助手按钮
         if (imgVoiceAssistant != null) {
-            imgVoiceAssistant.setOnClickListener(v -> {
-                Toast.makeText(this, "唤醒小迪语音", Toast.LENGTH_SHORT).show();
-            });
+            imgVoiceAssistant.setOnClickListener(v -> wakeVoiceAssistant());
         }
         
         // 档位显示区域 - 点击立即刷新一次车机状态
@@ -2519,8 +2518,15 @@ public class MainActivity extends AppCompatActivity {
             btnMusicToggle.setOnClickListener(v -> toggleMusicVisibility());
         }
 
+        // ==================== 投屏显示/隐藏切换按钮 ====================
+        View btnCastToggle = findViewById(R.id.btn_cast_toggle);
+        if (btnCastToggle != null) {
+            btnCastToggle.setOnClickListener(v -> toggleCastVisibility());
+        }
+
         // 初始状态刷新按钮图标
         refreshFloatingMapButtonIcon();
+        refreshCastButtonIcon();
         refreshMusicButtonIcon();
     }
 
@@ -2557,6 +2563,59 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         refreshMusicButtonIcon();
+    }
+
+    /**
+     * 切换投屏显示：
+     *   - 需处于三栏布局且第三栏内容为「手机投屏」，否则提示先完成设置
+     *   - 显示中 → 隐藏投屏卡片；已隐藏 → 重新显示
+     */
+    public void toggleCastVisibility() {
+        boolean threeColumn = DesktopCardSettings.getLayoutMode(this)
+                == DesktopCardSettings.LAYOUT_THREE_COLUMN;
+        boolean castMode = threeColumn
+                && DesktopCardSettings.getThirdColumnSource(this)
+                == DesktopCardSettings.THIRD_SOURCE_CAST;
+        if (!castMode) {
+            Toast.makeText(this, "请先在系统设置中切换为三栏布局，并将第三栏内容设为手机投屏",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        CastDisplayManager cast = CastDisplayManager.get();
+        if (cast.isShowing()) {
+            cast.hide();
+            castCardHidden = true;
+            Toast.makeText(this, "投屏已隐藏", Toast.LENGTH_SHORT).show();
+        } else {
+            int[] rect = getPipRect(THIRD_PIP_RECT);
+            cast.attach(this, desktopContainer, () -> {
+                // 用户点卡片关闭：回退为第三栏应用画中画
+                DesktopCardSettings.setThirdColumnSource(this,
+                        DesktopCardSettings.THIRD_SOURCE_APP);
+                applyCardPipWindows();
+            });
+            cast.show(rect[0], rect[1], rect[2], rect[3]);
+            castCardHidden = false;
+            Toast.makeText(this, "投屏已显示", Toast.LENGTH_SHORT).show();
+        }
+        refreshCastButtonIcon();
+    }
+
+    /**
+     * 刷新投屏显隐按钮图标：
+     *   - 正在显示 → 投屏+斜杠（点击隐藏）
+     *   - 已隐藏   → 投屏（点击显示）
+     */
+    private void refreshCastButtonIcon() {
+        ImageView img = findViewById(R.id.img_cast_state_icon);
+        if (img == null) return;
+        img.setImageResource(CastDisplayManager.get().isShowing()
+                ? R.drawable.ic_nav_cast_off
+                : R.drawable.ic_nav_cast);
+        int tint = isNightMode()
+                ? getResources().getColor(R.color.icon_tint_dark, getTheme())
+                : getResources().getColor(R.color.icon_tint_light, getTheme());
+        img.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
     }
 
     /**

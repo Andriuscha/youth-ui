@@ -68,15 +68,14 @@
 
     </LinearLayout>
 
-    <!-- 右上角天气组件：图标 + 城市/天气温度两行（参考紧凑排版） -->
+    <!-- 桌面水平居中的天气组件：图标 + 城市/天气温度两行（固定居中，不受音乐卡片影响） -->
     <LinearLayout
         android:id="@+id/layout_weather_widget"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:layout_gravity="end|center_vertical"
-        android:layout_marginEnd="40dp"
+        android:layout_gravity="center"
         android:layout_marginBottom="40dp">
 
         <ImageView
@@ -163,13 +162,14 @@
             android:layout_height="match_parent"
             android:background="@drawable/music_card_blur_scrim" />
 
-        <!-- 左上角：软件图标 -->
+        <!-- 左上角：软件图标（仅在读取到有效音乐信息后显示） -->
         <ImageView
             android:id="@+id/img_music_source_icon"
             android:layout_width="28dp"
             android:layout_height="28dp"
             android:src="@mipmap/ic_launcher"
             android:scaleType="fitCenter"
+            android:visibility="gone"
             android:layout_alignParentStart="true"
             android:layout_alignParentTop="true"
             android:layout_marginStart="6dp"
@@ -179,11 +179,11 @@
             android:id="@+id/text_music_source"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="网易云音乐"
             android:textSize="11sp"
             android:textColor="@color/dark_tech_accent"
             android:maxLines="1"
             android:ellipsize="end"
+            android:visibility="gone"
             android:fontFamily="sans-serif-medium"
             android:layout_toEndOf="@id/img_music_source_icon"
             android:layout_marginStart="6dp"
@@ -244,15 +244,15 @@
             android:focusable="true"
             android:focusableInTouchMode="true" />
 
-        <!-- 歌手名称 -->
+        <!-- 歌手名称（仅在读取到有效音乐信息后显示） -->
         <TextView
             android:id="@+id/text_song_artist_center"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="薛之谦"
             android:textSize="14sp"
             android:textColor="@color/dark_tech_text_secondary"
             android:gravity="center"
+            android:visibility="gone"
             android:layout_below="@id/text_song_title_center"
             android:layout_marginTop="4dp"
             android:maxLines="1"

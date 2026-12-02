@@ -16,7 +16,8 @@
     <color name="settings_field_bg">#FF232C40</color>
     <color name="settings_field_stroke">#3DFFFFFF</color>
     <!-- settings_tab_text 是 ColorStateList，在 color/settings_tab_text.xml；此处仅双写 checked 颜色 -->
-    <color name="settings_tab_text_checked">#00D4FF</color>
+    <!-- 选中 Tab 背景为半透明青，文字用白色保证对比度 -->
+    <color name="settings_tab_text_checked">#FFFFFF</color>
     <!-- 主题模式选中项的文字色：深色文字配高亮青底 -->
     <color name="theme_mode_text_checked">#0A1220</color>
     <color name="settings_divider">#26FFFFFF</color>

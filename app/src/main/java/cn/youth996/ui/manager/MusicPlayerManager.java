@@ -288,11 +288,18 @@ public class MusicPlayerManager {
     }
     
     private void updateMusicUI() {
+        boolean hasTitle = currentTitle != null && !currentTitle.isEmpty();
+        boolean hasArtist = currentArtist != null && !currentArtist.isEmpty();
+
         setTextIfChanged(textSongTitle, currentTitle);
         setTextIfChanged(islandTitle, currentTitle);
         updateIslandVisibility();
 
         setTextIfChanged(textSongArtist, currentArtist);
+        // 未读取到有效歌曲信息时，不展示歌手占位
+        if (textSongArtist != null) {
+            textSongArtist.setVisibility(hasTitle && hasArtist ? View.VISIBLE : View.GONE);
+        }
         
         if (imgAlbumCover != null && currentAlbumArt != null && currentAlbumArt != lastCoverBitmap) {
             lastCoverBitmap = currentAlbumArt;
@@ -305,16 +312,22 @@ public class MusicPlayerManager {
             updateBlurBackground(currentAlbumArt);
         }
         
-        if (textMusicSource != null && !currentPackageName.isEmpty()) {
-            String appName = getAppName(currentPackageName);
-            setTextIfChanged(textMusicSource, appName);
+        // 未读取到有效歌曲信息时，不展示来源图标和名称（避免露出默认占位）
+        String sourceName = hasTitle && !currentPackageName.isEmpty()
+                ? getAppName(currentPackageName) : "";
+        if (textMusicSource != null) {
+            setTextIfChanged(textMusicSource, sourceName);
+            textMusicSource.setVisibility(sourceName.isEmpty() ? View.GONE : View.VISIBLE);
         }
         
-        if (imgMusicSource != null && !currentPackageName.isEmpty()) {
-            Drawable appIcon = getAppIcon(currentPackageName);
-            if (appIcon != null) {
-                imgMusicSource.setImageDrawable(appIcon);
+        if (imgMusicSource != null) {
+            if (!sourceName.isEmpty()) {
+                Drawable appIcon = getAppIcon(currentPackageName);
+                if (appIcon != null) {
+                    imgMusicSource.setImageDrawable(appIcon);
+                }
             }
+            imgMusicSource.setVisibility(sourceName.isEmpty() ? View.GONE : View.VISIBLE);
         }
         
         if (btnPlayPause != null) {

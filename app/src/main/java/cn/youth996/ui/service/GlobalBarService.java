@@ -48,6 +48,7 @@ import cn.youth996.ui.adb.AdbEnhancedClient;
 import cn.youth996.ui.carcontrol.AcCoreBridge;
 import cn.youth996.ui.carcontrol.CarSdkHelper;
 import cn.youth996.ui.core.DesktopCardSettings;
+import cn.youth996.ui.core.CastDisplayManager;
 import cn.youth996.ui.core.FloatingWindowManager;
 import cn.youth996.ui.core.MainActivity;
 import cn.youth996.ui.core.YouthAccessibilityService;
@@ -388,8 +389,16 @@ public class GlobalBarService extends Service {
             island.setVisibility(View.GONE);
         }
 
-        setTintedIcon(root.findViewById(R.id.img_voice_assistant),
-                "webui/img/statusbar/statusbar_intelligent_voice.png");
+        // 语音助手图标本身是彩色渐变，不能套单色染色，否则会变成纯色
+        ImageView voiceIcon = root.findViewById(R.id.img_voice_assistant);
+        if (voiceIcon != null) {
+            Bitmap voiceBitmap = loadAsset("webui/img/statusbar/statusbar_intelligent_voice.png");
+            if (voiceBitmap != null) {
+                voiceIcon.setImageBitmap(voiceBitmap);
+                voiceIcon.clearColorFilter();
+            }
+            voiceIcon.setOnClickListener(v -> wakeVoiceAssistant());
+        }
         setTintedIcon(imgWifi, "webui/img/statusbar/statusbar_wifi_4.png");
         setTintedIcon(img4gSignal, "webui/img/statusbar/statusbar_data_signal_level_4.png");
         updateDrivingRecorderIcon();
@@ -539,10 +548,12 @@ public class GlobalBarService extends Service {
 
         // 右侧功能按钮
         bindButton(root.findViewById(R.id.btn_floating_map), this::toggleFloatingMap);
+        bindButton(root.findViewById(R.id.btn_cast_toggle), this::toggleCast);
         bindButton(root.findViewById(R.id.btn_music_toggle), this::openMusicApp);
         bindButton(root.findViewById(R.id.btn_desktop_settings), this::openDesktop);
         bindButton(root.findViewById(R.id.btn_show_apps), this::openAppDrawer);
         refreshFloatingMapButtonIcon(root);
+        refreshCastButtonIcon(root);
         refreshMusicButtonIcon(root);
     }
 
@@ -663,6 +674,33 @@ public class GlobalBarService extends Service {
             return;
         }
         img.setImageResource(R.drawable.ic_nav_music);
+        img.setColorFilter(iconTint(), PorterDuff.Mode.SRC_IN);
+    }
+
+    /**
+     * 投屏卡片显示在桌面容器内：优先切换桌面实例中的投屏卡片，
+     * 桌面尚未创建时直接打开桌面（桌面会按设置自动显示投屏）。
+     */
+    private void toggleCast() {
+        MainActivity activity = MainActivity.getInstance();
+        if (activity != null) {
+            activity.toggleCastVisibility();
+            if (navBarView != null) {
+                refreshCastButtonIcon(navBarView);
+            }
+        } else {
+            openDesktop();
+        }
+    }
+
+    private void refreshCastButtonIcon(View root) {
+        ImageView img = root.findViewById(R.id.img_cast_state_icon);
+        if (img == null) {
+            return;
+        }
+        img.setImageResource(CastDisplayManager.get().isShowing()
+                ? R.drawable.ic_nav_cast_off
+                : R.drawable.ic_nav_cast);
         img.setColorFilter(iconTint(), PorterDuff.Mode.SRC_IN);
     }
 
@@ -1038,6 +1076,17 @@ public class GlobalBarService extends Service {
         }
         view.setImageBitmap(bitmap);
         view.setColorFilter(iconTint(), PorterDuff.Mode.SRC_IN);
+    }
+
+    /** 唤醒比亚迪语音助手（小迪） */
+    private void wakeVoiceAssistant() {
+        Intent intent = new Intent("com.intent.action.StartVoice_From_Launcher");
+        intent.setPackage("com.byd.autovoice");
+        try {
+            sendBroadcast(intent);
+        } catch (Exception e) {
+            Log.w(TAG, "唤醒语音助手失败", e);
+        }
     }
 
     private boolean isNightMode() {
