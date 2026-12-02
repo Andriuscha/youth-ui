@@ -131,6 +131,18 @@ public class CardManager {
         setupFrequentAppsCard();
     }
     
+    /**
+     * 设置胎压卡片是否显示
+     *
+     * @param visible true 显示，false 隐藏
+     */
+    public void setTireCardVisible(boolean visible) {
+        if (tirePressureCard == null) {
+            return;
+        }
+        tirePressureCard.setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+    
     private void setupNavigationCard() {
         ImageView imgNavIcon = navigationCard.findViewById(R.id.img_nav_icon);
         ImageView imgNavHome = navigationCard.findViewById(R.id.img_nav_home);

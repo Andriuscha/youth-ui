@@ -59,6 +59,8 @@ public class SettingsSystemFragment extends Fragment {
     private TextView textAdbStatus;
     private Switch switchDefaultLauncher;
     private TextView textHomeStatus;
+    private LinearLayout layoutNotificationPermission;
+    private TextView textNotificationStatus;
     /** 程序刷新开关状态时，跳过监听回调，避免与真实状态互相覆盖 */
     private boolean bindingPermissionSwitches;
     private LinearLayout layoutFloatMapApp;
@@ -128,6 +130,8 @@ public class SettingsSystemFragment extends Fragment {
         textAdbStatus = view.findViewById(R.id.text_adb_status);
         switchDefaultLauncher = view.findViewById(R.id.switch_default_launcher);
         textHomeStatus = view.findViewById(R.id.text_home_status);
+        layoutNotificationPermission = view.findViewById(R.id.layout_notification_permission);
+        textNotificationStatus = view.findViewById(R.id.text_notification_status);
         layoutFloatMapApp = view.findViewById(R.id.layout_float_map_app);
         imgFloatMapIcon = view.findViewById(R.id.img_float_map_icon);
         textFloatMapPackage = view.findViewById(R.id.text_float_map_package);
@@ -301,7 +305,46 @@ public class SettingsSystemFragment extends Fragment {
                     ? "当前已是默认桌面"
                     : "未设为默认桌面，开启开关后选择Youth桌面");
         }
+
+        // 通知监听权限：模拟器/普通环境可在系统设置里手动开启；
+        // 真机通常由 ADB 授权一并开启，这里仅展示状态并提供入口
+        boolean notificationEnabled = isNotificationListenerEnabled();
+        if (textNotificationStatus != null) {
+            textNotificationStatus.setText(notificationEnabled
+                    ? "已开启"
+                    : "未开启，点击去授权（真机可通过ADB授权开启）");
+        }
         bindingPermissionSwitches = false;
+    }
+
+    /** 检查通知监听器是否已启用 */
+    private boolean isNotificationListenerEnabled() {
+        if (getContext() == null) {
+            return false;
+        }
+        try {
+            String flat = android.provider.Settings.Secure.getString(
+                    requireContext().getContentResolver(),
+                    "enabled_notification_listeners");
+            return flat != null && flat.contains(requireContext().getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 打开系统通知监听权限设置页 */
+    private void openNotificationListenerSettings() {
+        if (getContext() == null) {
+            return;
+        }
+        try {
+            Intent intent = new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(requireContext(),
+                    "无法打开设置，请手动开启'通知访问权限'", Toast.LENGTH_LONG).show();
+        }
     }
 
     /**
@@ -486,6 +529,10 @@ public class SettingsSystemFragment extends Fragment {
         if (switchShowStatusbar != null) {
             switchShowStatusbar.setOnCheckedChangeListener((buttonView, isChecked) ->
                     applyBarSwitch(isChecked, KEY_SHOW_STATUSBAR));
+        }
+
+        if (layoutNotificationPermission != null) {
+            layoutNotificationPermission.setOnClickListener(v -> openNotificationListenerSettings());
         }
 
         if (switchShowNavbar != null) {

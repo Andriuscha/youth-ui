@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
@@ -22,6 +23,7 @@ import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.telephony.TelephonyManager;
 import android.util.Log;
@@ -173,6 +175,36 @@ public class MainActivity extends AppCompatActivity {
 
     // 音乐大卡片（黑胶唱片风格，参考叁迪UI）
     private ImageView imgMusicDisc;
+
+    // ==================== 桌面组件设置（基本设置页） ====================
+    /** 基本设置变更广播：设置页修改组件开关后通知桌面实时应用 */
+    public static final String ACTION_DESKTOP_WIDGETS_CHANGED =
+            "cn.youth996.ui.action.DESKTOP_WIDGETS_CHANGED";
+    /** 与 SettingsBasicFragment 共用的偏好文件名 */
+    private static final String BASIC_PREFS_NAME = "basic_settings";
+    private static final String KEY_TIME_WIDGET_MODE = "time_widget_mode";
+    private static final String KEY_TIME_WIDGET_RIGHT = "time_widget_right";
+    private static final String KEY_TIRE_CARD_VISIBLE = "tire_card_visible";
+    private static final String KEY_WEATHER_VISIBLE = "weather_visible";
+
+    /** 时间组件显示模式：0=一直隐藏 1=动态显示（闲置后淡出） 2=固定显示 */
+    private int timeWidgetMode = 2;
+    private BroadcastReceiver desktopWidgetsReceiver;
+    private final Handler widgetHandler = new Handler(Looper.getMainLooper());
+    /** 动态显示模式下，桌面闲置一段时间后自动隐藏时间组件 */
+    private final Runnable timeWidgetAutoHideRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (timeWidgetMode != 1) {
+                return;
+            }
+            View timeWidget = findViewById(R.id.layout_time_widget);
+            if (timeWidget != null) {
+                timeWidget.setVisibility(View.INVISIBLE);
+            }
+        }
+    };
+
     private ImageView imgAlbumCoverCenter;
     private ImageView imgDiscPointer;
     private ImageView imgMusicBlurBg;
@@ -250,6 +282,8 @@ public class MainActivity extends AppCompatActivity {
         loadInstalledApps();
         setupTimeUpdater();
         initWeatherWidget();
+        registerDesktopWidgetsReceiver();
+        applyDesktopWidgetSettings();
         setupClickListeners();
         updateAcTempDisplay();
 
@@ -408,33 +442,125 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 调整天气组件右边距：
-     * 音乐卡片显示时让出卡片宽度，隐藏或画中画模式下贴近右上角
+     * 调整天气组件位置：
+     * 默认在右侧，时间组件切到右侧时天气自动换到左侧；
+     * 在右侧时还要让出音乐卡片宽度，卡片隐藏或画中画模式下贴近右上角。
      */
     private void updateWeatherWidgetPosition() {
         View widget = findViewById(R.id.layout_weather_widget);
         if (widget == null) {
             return;
         }
+        SharedPreferences prefs = getSharedPreferences(BASIC_PREFS_NAME, MODE_PRIVATE);
+        boolean weatherRight = !prefs.getBoolean(KEY_TIME_WIDGET_RIGHT, false);
+
         View musicCard = findViewById(R.id.music_player_card);
         boolean cardVisible = musicCard != null && musicCard.getVisibility() == View.VISIBLE;
         float density = getResources().getDisplayMetrics().density;
-        int endMargin;
-        if (cardVisible) {
-            int cardWidth = musicCard.getWidth();
-            if (cardWidth <= 0) {
-                cardWidth = getResources().getDimensionPixelSize(R.dimen.music_card_width);
+        int margin;
+        if (weatherRight) {
+            margin = Math.round(24 * density);
+            if (cardVisible) {
+                int cardWidth = musicCard.getWidth();
+                if (cardWidth <= 0) {
+                    cardWidth = getResources().getDimensionPixelSize(R.dimen.music_card_width);
+                }
+                margin = cardWidth + Math.round(40 * density);
             }
-            endMargin = cardWidth + Math.round(40 * density);
         } else {
-            endMargin = Math.round(24 * density);
+            margin = Math.round(96 * density);
         }
-        ViewGroup.MarginLayoutParams params =
-                (ViewGroup.MarginLayoutParams) widget.getLayoutParams();
-        if (params.getMarginEnd() != endMargin) {
-            params.setMarginEnd(endMargin);
-            widget.setLayoutParams(params);
+        FrameLayout.LayoutParams params =
+                (FrameLayout.LayoutParams) widget.getLayoutParams();
+        params.gravity = (weatherRight ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL;
+        params.setMarginStart(weatherRight ? 0 : margin);
+        params.setMarginEnd(weatherRight ? margin : 0);
+        widget.setLayoutParams(params);
+    }
+
+    /** 注册「基本设置」组件开关的变更广播 */
+    private void registerDesktopWidgetsReceiver() {
+        if (desktopWidgetsReceiver != null) {
+            return;
         }
+        desktopWidgetsReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                applyDesktopWidgetSettings();
+            }
+        };
+        IntentFilter filter = new IntentFilter(ACTION_DESKTOP_WIDGETS_CHANGED);
+        ContextCompat.registerReceiver(this, desktopWidgetsReceiver, filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED);
+    }
+
+    /**
+     * 应用「基本设置」中的桌面组件开关：
+     * 时间组件显隐/左右、天气组件显隐、车控卡片与胎压卡片显隐/位置
+     */
+    private void applyDesktopWidgetSettings() {
+        SharedPreferences prefs = getSharedPreferences(BASIC_PREFS_NAME, MODE_PRIVATE);
+        timeWidgetMode = prefs.getInt(KEY_TIME_WIDGET_MODE, 2);
+        boolean timeRight = prefs.getBoolean(KEY_TIME_WIDGET_RIGHT, false);
+        boolean tireVisible = prefs.getBoolean(KEY_TIRE_CARD_VISIBLE, true);
+        boolean weatherVisible = prefs.getBoolean(KEY_WEATHER_VISIBLE, true);
+
+        View timeWidget = findViewById(R.id.layout_time_widget);
+        if (timeWidget != null) {
+            timeWidget.setVisibility(timeWidgetMode == 0 ? View.GONE : View.VISIBLE);
+            FrameLayout.LayoutParams params =
+                    (FrameLayout.LayoutParams) timeWidget.getLayoutParams();
+            float density = getResources().getDisplayMetrics().density;
+            int margin = Math.round(96 * density);
+            int marginEnd = margin;
+            // 放在右侧时避开右侧音乐卡片，卡片隐藏/画中画时直接贴右
+            View musicCard = findViewById(R.id.music_player_card);
+            if (timeRight && musicCard != null && musicCard.getVisibility() == View.VISIBLE) {
+                int cardWidth = musicCard.getWidth();
+                if (cardWidth <= 0) {
+                    cardWidth = getResources().getDimensionPixelSize(R.dimen.music_card_width);
+                }
+                marginEnd = cardWidth + Math.round(40 * density);
+            }
+            params.gravity = (timeRight ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL;
+            params.setMarginStart(timeRight ? 0 : margin);
+            params.setMarginEnd(timeRight ? marginEnd : 0);
+            timeWidget.setLayoutParams(params);
+        }
+        if (timeWidgetMode == 1) {
+            scheduleTimeWidgetAutoHide();
+        } else {
+            widgetHandler.removeCallbacks(timeWidgetAutoHideRunnable);
+        }
+
+        View weatherWidget = findViewById(R.id.layout_weather_widget);
+        if (weatherWidget != null) {
+            weatherWidget.setVisibility(weatherVisible ? View.VISIBLE : View.GONE);
+        }
+        updateWeatherWidgetPosition();
+
+        if (cardManager != null) {
+            cardManager.setTireCardVisible(tireVisible);
+        }
+    }
+
+    /** 动态显示模式：重置计时，闲置 30 秒后隐藏时间组件 */
+    private void scheduleTimeWidgetAutoHide() {
+        widgetHandler.removeCallbacks(timeWidgetAutoHideRunnable);
+        widgetHandler.postDelayed(timeWidgetAutoHideRunnable, 30 * 1000L);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        // 动态显示模式下，触摸桌面重新显示时间组件并重新计时
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && timeWidgetMode == 1) {
+            View timeWidget = findViewById(R.id.layout_time_widget);
+            if (timeWidget != null && timeWidget.getVisibility() != View.VISIBLE) {
+                timeWidget.setVisibility(View.VISIBLE);
+            }
+            scheduleTimeWidgetAutoHide();
+        }
+        return super.dispatchTouchEvent(ev);
     }
 
     /**
@@ -2821,6 +2947,8 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         // 显示设置里的「状态栏 / 导航栏」同时控制桌面内与全局悬浮栏
         applyBarVisibilitySettings();
+        // 回到桌面时同步基本设置里的组件显隐/位置
+        applyDesktopWidgetSettings();
         // 桌面前台时隐藏全局栏；同时确保开关已开启时服务在运行
         cn.youth996.ui.service.GlobalBarService.setDesktopForeground(true);
         cn.youth996.ui.service.GlobalBarService.sync(this);
@@ -2919,6 +3047,11 @@ public class MainActivity extends AppCompatActivity {
             unregisterReceiver(wallpaperReceiver);
             wallpaperReceiver = null;
         }
+        if (desktopWidgetsReceiver != null) {
+            unregisterReceiver(desktopWidgetsReceiver);
+            desktopWidgetsReceiver = null;
+        }
+        widgetHandler.removeCallbacks(timeWidgetAutoHideRunnable);
         // 只有仍是当前宿主时才释放，避免旧实例销毁误杀新实例重建的画中画
         PipDisplayManager.get().detach(this);
         CastDisplayManager.get().hide();

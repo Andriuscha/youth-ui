@@ -7,39 +7,42 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
-import android.widget.LinearLayout;
-import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 
 import cn.youth996.ui.R;
+import cn.youth996.ui.core.MainActivity;
 
+/**
+ * 基本设置：桌面组件显示/位置开关
+ *
+ * 设置项会实时广播给桌面（{@link MainActivity#ACTION_DESKTOP_WIDGETS_CHANGED}），
+ * 修改后无需重启桌面即可生效。
+ */
 public class SettingsBasicFragment extends Fragment {
 
-    private static final String PREFS_NAME = "basic_settings";
-    private static final String KEY_ICON_SIZE = "icon_size";
-    private static final String KEY_GRID_COLUMNS = "grid_columns";
-    private static final String KEY_SHOW_APP_NAME = "show_app_name";
-    private static final String KEY_SHOW_BADGE = "show_badge";
-    private static final String KEY_DESKTOP_LAYOUT = "desktop_layout";
-    private static final String KEY_AUTO_START = "auto_start";
-    private static final String KEY_TIME_FORMAT = "time_format";
+    /** 与桌面共用的偏好文件名 */
+    public static final String PREFS_NAME = "basic_settings";
+    /** 时间组件显示：0=一直隐藏 1=动态显示 2=固定显示 */
+    public static final String KEY_TIME_MODE = "time_widget_mode";
+    /** 时间组件是否在右侧 */
+    public static final String KEY_TIME_RIGHT = "time_widget_right";
+    /** 胎压卡片是否显示 */
+    public static final String KEY_TIRE_VISIBLE = "tire_card_visible";
+    /** 天气组件是否显示 */
+    public static final String KEY_WEATHER_VISIBLE = "weather_visible";
 
-    private Spinner spinnerIconSize;
-    private Spinner spinnerGridColumns;
-    private Spinner spinnerDesktopLayout;
-    private Spinner spinnerTimeFormat;
-    private Switch switchShowAppName;
-    private Switch switchShowBadge;
-    private Switch switchAutoStart;
-    private LinearLayout layoutNotificationPermission;
-    private TextView textNotificationStatus;
+    private TextView segTimeOff;
+    private TextView segTimeDynamic;
+    private TextView segTimeFixed;
+    private TextView segTimeLeft;
+    private TextView segTimeRight;
+    private Switch switchTireCard;
+    private Switch switchWeather;
 
     private SharedPreferences prefs;
 
@@ -53,193 +56,88 @@ public class SettingsBasicFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
-
-        if (getContext() != null) {
-            prefs = requireContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        }
-
+        prefs = requireContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         initViews(view);
-        if (prefs != null) {
-            loadSettings();
-        }
+        loadSettings();
         setupListeners();
     }
 
     private void initViews(View view) {
-        spinnerIconSize = view.findViewById(R.id.spinner_icon_size);
-        spinnerGridColumns = view.findViewById(R.id.spinner_grid_columns);
-        spinnerDesktopLayout = view.findViewById(R.id.spinner_desktop_layout);
-        spinnerTimeFormat = view.findViewById(R.id.spinner_time_format);
-        switchShowAppName = view.findViewById(R.id.switch_show_app_name);
-        switchShowBadge = view.findViewById(R.id.switch_show_badge);
-        switchAutoStart = view.findViewById(R.id.switch_auto_start);
-        layoutNotificationPermission = view.findViewById(R.id.layout_notification_permission);
-        textNotificationStatus = view.findViewById(R.id.text_notification_status);
-
-        setupSpinner(spinnerIconSize, R.array.icon_size_options);
-        setupSpinner(spinnerGridColumns, R.array.grid_columns_options);
-        setupSpinner(spinnerDesktopLayout, R.array.desktop_layout_options);
-        setupSpinner(spinnerTimeFormat, R.array.time_format_options);
-    }
-
-    /**
-     * 使用深色文字样式初始化下拉选项，避免沿用浅色主题的黑色文字导致看不清
-     */
-    private void setupSpinner(Spinner spinner, int optionsRes) {
-        if (spinner == null || getContext() == null) {
-            return;
-        }
-        ArrayAdapter<CharSequence> adapter = ArrayAdapter.createFromResource(
-                requireContext(), optionsRes, R.layout.item_spinner_dark);
-        adapter.setDropDownViewResource(R.layout.item_spinner_dropdown_dark);
-        spinner.setAdapter(adapter);
-    }
-
-    @Override
-    public void onResume() {
-        super.onResume();
-        refreshNotificationStatus();
-    }
-
-    /**
-     * 刷新通知监听权限的授权状态显示
-     */
-    private void refreshNotificationStatus() {
-        if (textNotificationStatus == null || getContext() == null) return;
-        boolean enabled = isNotificationListenerEnabled(requireContext());
-        textNotificationStatus.setText(enabled ? "已开启" : "未开启，点击去授权");
-    }
-
-    /**
-     * 检查通知监听器是否已启用
-     */
-    private boolean isNotificationListenerEnabled(Context context) {
-        try {
-            String flat = android.provider.Settings.Secure.getString(
-                context.getContentResolver(),
-                "enabled_notification_listeners"
-            );
-            return flat != null && flat.contains(context.getPackageName());
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    /**
-     * 打开系统"设备和应用通知"（通知监听权限）设置页面
-     */
-    private void openNotificationListenerSettings() {
-        if (getContext() == null) return;
-        try {
-            Intent intent = new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(intent);
-        } catch (Exception e) {
-            Toast.makeText(requireContext(), "无法打开设置，请手动开启'通知访问权限'", Toast.LENGTH_LONG).show();
-        }
+        segTimeOff = view.findViewById(R.id.seg_time_off);
+        segTimeDynamic = view.findViewById(R.id.seg_time_dynamic);
+        segTimeFixed = view.findViewById(R.id.seg_time_fixed);
+        segTimeLeft = view.findViewById(R.id.seg_time_left);
+        segTimeRight = view.findViewById(R.id.seg_time_right);
+        switchTireCard = view.findViewById(R.id.switch_tire_card);
+        switchWeather = view.findViewById(R.id.switch_weather);
     }
 
     private void loadSettings() {
-        int iconSize = prefs.getInt(KEY_ICON_SIZE, 1);
-        int gridColumns = prefs.getInt(KEY_GRID_COLUMNS, 2);
-        int desktopLayout = prefs.getInt(KEY_DESKTOP_LAYOUT, 0);
-        int timeFormat = prefs.getInt(KEY_TIME_FORMAT, 1);
-        boolean showAppName = prefs.getBoolean(KEY_SHOW_APP_NAME, true);
-        boolean showBadge = prefs.getBoolean(KEY_SHOW_BADGE, true);
-        boolean autoStart = prefs.getBoolean(KEY_AUTO_START, false);
+        setSegmentSelection(prefs.getInt(KEY_TIME_MODE, 2), segTimeOff, segTimeDynamic, segTimeFixed);
+        boolean timeRight = prefs.getBoolean(KEY_TIME_RIGHT, false);
+        setSegmentSelection(timeRight ? 1 : 0, segTimeLeft, segTimeRight);
+        switchTireCard.setChecked(prefs.getBoolean(KEY_TIRE_VISIBLE, true));
+        switchWeather.setChecked(prefs.getBoolean(KEY_WEATHER_VISIBLE, true));
+    }
 
-        if (spinnerIconSize != null) spinnerIconSize.setSelection(iconSize);
-        if (spinnerGridColumns != null) spinnerGridColumns.setSelection(gridColumns);
-        if (spinnerDesktopLayout != null) spinnerDesktopLayout.setSelection(desktopLayout);
-        if (spinnerTimeFormat != null) spinnerTimeFormat.setSelection(timeFormat);
-        if (switchShowAppName != null) switchShowAppName.setChecked(showAppName);
-        if (switchShowBadge != null) switchShowBadge.setChecked(showBadge);
-        if (switchAutoStart != null) switchAutoStart.setChecked(autoStart);
+    private void setSegmentSelection(int selected, TextView... items) {
+        for (int i = 0; i < items.length; i++) {
+            if (items[i] != null) {
+                items[i].setSelected(i == selected);
+            }
+        }
     }
 
     private void setupListeners() {
-        if (spinnerIconSize != null) {
-            spinnerIconSize.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-                @Override
-                public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                    if (prefs != null) {
-                        prefs.edit().putInt(KEY_ICON_SIZE, position).apply();
-                    }
-                }
+        setupSegment(0, segTimeOff, segTimeDynamic, segTimeFixed);
+        setupSegment(1, segTimeLeft, segTimeRight);
 
-                @Override
-                public void onNothingSelected(android.widget.AdapterView<?> parent) {}
+        switchTireCard.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            prefs.edit().putBoolean(KEY_TIRE_VISIBLE, isChecked).apply();
+            notifyDesktopChanged();
+        });
+        switchWeather.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            prefs.edit().putBoolean(KEY_WEATHER_VISIBLE, isChecked).apply();
+            notifyDesktopChanged();
+        });
+    }
+
+    /**
+     * 绑定一组分段选项
+     *
+     * @param type 0=时间显示模式 1=时间位置
+     */
+    private void setupSegment(int type, TextView... items) {
+        for (int i = 0; i < items.length; i++) {
+            final int index = i;
+            items[i].setOnClickListener(v -> {
+                setSegmentSelection(index, items);
+                applySegmentValue(type, index);
             });
         }
+    }
 
-        if (spinnerGridColumns != null) {
-            spinnerGridColumns.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-                @Override
-                public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                    if (prefs != null) {
-                        prefs.edit().putInt(KEY_GRID_COLUMNS, position).apply();
-                    }
-                }
-
-                @Override
-                public void onNothingSelected(android.widget.AdapterView<?> parent) {}
-            });
+    private void applySegmentValue(int type, int index) {
+        switch (type) {
+            case 0:
+                prefs.edit().putInt(KEY_TIME_MODE, index).apply();
+                break;
+            case 1:
+                prefs.edit().putBoolean(KEY_TIME_RIGHT, index == 1).apply();
+                break;
+            default:
+                return;
         }
+        notifyDesktopChanged();
+    }
 
-        if (spinnerDesktopLayout != null) {
-            spinnerDesktopLayout.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-                @Override
-                public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                    if (prefs != null) {
-                        prefs.edit().putInt(KEY_DESKTOP_LAYOUT, position).apply();
-                    }
-                }
-
-                @Override
-                public void onNothingSelected(android.widget.AdapterView<?> parent) {}
-            });
+    /** 通知桌面立即应用组件设置 */
+    private void notifyDesktopChanged() {
+        if (getContext() == null) {
+            return;
         }
-
-        if (spinnerTimeFormat != null) {
-            spinnerTimeFormat.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-                @Override
-                public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
-                    if (prefs != null) {
-                        prefs.edit().putInt(KEY_TIME_FORMAT, position).apply();
-                    }
-                }
-
-                @Override
-                public void onNothingSelected(android.widget.AdapterView<?> parent) {}
-            });
-        }
-
-        if (switchShowAppName != null) {
-            switchShowAppName.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                if (prefs != null) {
-                    prefs.edit().putBoolean(KEY_SHOW_APP_NAME, isChecked).apply();
-                }
-            });
-        }
-
-        if (switchShowBadge != null) {
-            switchShowBadge.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                if (prefs != null) {
-                    prefs.edit().putBoolean(KEY_SHOW_BADGE, isChecked).apply();
-                }
-            });
-        }
-
-        if (switchAutoStart != null) {
-            switchAutoStart.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                if (prefs != null) {
-                    prefs.edit().putBoolean(KEY_AUTO_START, isChecked).apply();
-                }
-            });
-        }
-
-        if (layoutNotificationPermission != null) {
-            layoutNotificationPermission.setOnClickListener(v -> openNotificationListenerSettings());
-        }
+        Intent intent = new Intent(MainActivity.ACTION_DESKTOP_WIDGETS_CHANGED);
+        intent.setPackage(requireContext().getPackageName());
+        requireContext().sendBroadcast(intent);
     }
 }
