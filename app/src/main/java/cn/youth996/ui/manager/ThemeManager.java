@@ -268,7 +268,9 @@ public class ThemeManager {
         }
         try (InputStream in = context.getContentResolver().openInputStream(source)) {
             return saveWallpaperStream(context, in);
-        } catch (IOException e) {
+        } catch (Exception e) {
+            // 选择器返回的 URI 可能没有读取授权（SecurityException），统一按导入失败处理
+            android.util.Log.w("ThemeManager", "导入壁纸失败: " + source, e);
             return null;
         }
     }
@@ -307,33 +309,34 @@ public class ThemeManager {
      * 导入动态壁纸（视频 / GIF）到本地壁纸目录。
      * 保留正确扩展名，便于播放器识别格式。
      *
-     * @param context 上下文
-     * @param source  用户选择的视频/GIF URI
+     * 传入的输入流必须在 ActivityResult 回调中打开：车机上选择结果 URI
+     * 的读取授权只在回调期间有效，回调结束后再打开会抛 SecurityException。
+     *
+     * @param context  上下文
+     * @param source   用户选择的视频/GIF URI
+     * @param in       已打开的输入流
+     * @param mimeType 选择结果 URI 的 MIME 类型，可为 null
      * @return 本地副本 file URI；导入失败返回 null
      */
-    public Uri importDynamicWallpaper(Context context, Uri source) {
-        if (source == null) {
+    public Uri importDynamicWallpaper(Context context, Uri source, InputStream in, String mimeType) {
+        if (source == null || in == null) {
             return null;
         }
         String extension = ".mp4";
-        String type = null;
-        try {
-            type = context.getContentResolver().getType(source);
-        } catch (Exception ignored) {
-        }
-        if (type != null) {
-            if (type.contains("gif")) {
+        if (mimeType != null) {
+            if (mimeType.contains("gif")) {
                 extension = ".gif";
-            } else if (type.startsWith("video/")) {
-                int slash = type.indexOf('/');
-                if (slash > 0 && slash < type.length() - 1) {
-                    extension = "." + type.substring(slash + 1);
+            } else if (mimeType.startsWith("video/")) {
+                int slash = mimeType.indexOf('/');
+                if (slash > 0 && slash < mimeType.length() - 1) {
+                    extension = "." + mimeType.substring(slash + 1);
                 }
             }
         }
-        try (InputStream in = context.getContentResolver().openInputStream(source)) {
+        try {
             return saveWallpaperStream(context, in, extension);
-        } catch (IOException e) {
+        } catch (Exception e) {
+            android.util.Log.w("ThemeManager", "导入动态壁纸失败: " + source, e);
             return null;
         }
     }

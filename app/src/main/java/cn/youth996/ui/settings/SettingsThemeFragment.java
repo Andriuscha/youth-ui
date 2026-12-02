@@ -1,10 +1,16 @@
 package cn.youth996.ui.settings;
 
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -28,6 +34,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
 
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -35,6 +42,8 @@ import cn.youth996.ui.R;
 import cn.youth996.ui.manager.ThemeManager;
 
 public class SettingsThemeFragment extends Fragment {
+
+    private static final String TAG = "SettingsTheme";
 
     private ImageView imgCurrentWallpaper;
     private RecyclerView recyclerWallpapers;
@@ -58,12 +67,20 @@ public class SettingsThemeFragment extends Fragment {
     /** 已添加到壁纸列表的本地壁纸 */
     private List<Uri> customWallpapers = new ArrayList<>();
 
-    private final ActivityResultLauncher<String[]> galleryLauncher =
-        registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onGalleryPicked);
+    private final ActivityResultLauncher<Intent> galleryLauncher =
+        registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+            if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+                onGalleryPicked(result.getData().getData());
+            }
+        });
 
-    /** 选择动态壁纸：视频或 GIF */
-    private final ActivityResultLauncher<String[]> dynamicWallpaperLauncher =
-        registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onDynamicWallpaperPicked);
+    /** 选择动态壁纸（视频） */
+    private final ActivityResultLauncher<Intent> dynamicWallpaperLauncher =
+        registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+            if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+                onDynamicWallpaperPicked(result.getData().getData());
+            }
+        });
 
     @Nullable
     @Override
@@ -169,7 +186,7 @@ public class SettingsThemeFragment extends Fragment {
 
         if (btnGalleryWallpapers != null) {
             btnGalleryWallpapers.setOnClickListener(v ->
-                galleryLauncher.launch(new String[]{"image/*"}));
+                launchDocumentPicker(galleryLauncher, "image/*"));
         }
 
         if (btnBingWallpaper != null) {
@@ -178,10 +195,49 @@ public class SettingsThemeFragment extends Fragment {
 
         if (btnDynamicWallpaper != null) {
             btnDynamicWallpaper.setOnClickListener(v ->
-                dynamicWallpaperLauncher.launch(new String[]{"video/*", "image/gif"}));
+                launchDocumentPicker(dynamicWallpaperLauncher, "video/*"));
         }
 
         bindRotateStepper();
+    }
+
+    /**
+     * 打开文件选择器。
+     *
+     * 车机的 DocumentsUI 以 system uid 运行，返回结果时系统会拒绝向第三方应用
+     * 授予 URI 读取权限（UriGrantsManagerService: For security reasons ...
+     * use startActivityAsCaller() instead），导入时必然 SecurityException。
+     * 因此优先使用比亚迪相册（普通应用 uid），找不到时再退回 DocumentsUI。
+     */
+    private void launchDocumentPicker(ActivityResultLauncher<Intent> launcher, String mimeType) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(mimeType);
+        ComponentName picker = findActivityByPackage(intent, "com.byd.auto_photo");
+        if (picker == null) {
+            picker = findActivityByPackage(intent, "com.android.documentsui");
+        }
+        if (picker != null) {
+            intent.setComponent(picker);
+        }
+        try {
+            launcher.launch(intent);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(requireContext(), "未找到文件选择器", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** 在能处理该 Intent 的应用中查找指定包名的入口 Activity */
+    @Nullable
+    private ComponentName findActivityByPackage(Intent intent, String packageName) {
+        List<ResolveInfo> candidates = requireContext().getPackageManager()
+            .queryIntentActivities(intent, 0);
+        for (ResolveInfo info : candidates) {
+            if (info.activityInfo != null && packageName.equals(info.activityInfo.packageName)) {
+                return new ComponentName(info.activityInfo.packageName, info.activityInfo.name);
+            }
+        }
+        return null;
     }
 
     /**
@@ -368,19 +424,46 @@ public class SettingsThemeFragment extends Fragment {
         final Context appContext = requireContext().getApplicationContext();
         final android.os.Handler mainHandler =
                 new android.os.Handler(android.os.Looper.getMainLooper());
+
+        // 车机上选择结果 URI 的读取授权只在结果回调期间有效，必须先在主线程打开流，
+        // 再把流交给后台线程复制，否则后台访问会抛 SecurityException
+        final InputStream input;
+        final String mimeType;
+        try {
+            input = requireContext().getContentResolver().openInputStream(uri);
+            mimeType = requireContext().getContentResolver().getType(uri);
+        } catch (Exception e) {
+            Log.w(TAG, "打开动态壁纸失败: " + uri, e);
+            Toast.makeText(requireContext(), "动态壁纸导入失败", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (input == null) {
+            Toast.makeText(requireContext(), "动态壁纸导入失败", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
         Toast.makeText(requireContext(), "正在导入动态壁纸…", Toast.LENGTH_SHORT).show();
 
         new Thread(() -> {
-            Uri local = new ThemeManager(appContext).importDynamicWallpaper(appContext, uri);
+            Uri local;
+            try {
+                local = new ThemeManager(appContext)
+                    .importDynamicWallpaper(appContext, uri, input, mimeType);
+            } catch (Exception e) {
+                // 兜底：任何导入异常都不能让进程崩溃
+                Log.w(TAG, "动态壁纸导入失败: " + uri, e);
+                local = null;
+            }
+            final Uri localUri = local;
             mainHandler.post(() -> {
                 if (!isAdded() || getContext() == null) {
                     return;
                 }
-                if (local == null) {
+                if (localUri == null) {
                     Toast.makeText(requireContext(), "动态壁纸导入失败", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                getThemeManager().setDynamicWallpaper(local);
+                getThemeManager().setDynamicWallpaper(localUri);
                 ThemeManager.notifyWallpaperChanged(requireContext());
                 updateWallpaperPreview();
                 Toast.makeText(requireContext(), "动态壁纸已应用", Toast.LENGTH_SHORT).show();
@@ -524,7 +607,7 @@ public class SettingsThemeFragment extends Fragment {
                 holder.check.setVisibility(View.GONE);
                 holder.container.setOnLongClickListener(null);
                 holder.container.setOnClickListener(v ->
-                    galleryLauncher.launch(new String[]{"image/*"}));
+                    launchDocumentPicker(galleryLauncher, "image/*"));
                 return;
             }
 
