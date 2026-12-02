@@ -17,6 +17,8 @@ import java.util.List;
 
 import cn.youth996.ui.R;
 import cn.youth996.ui.core.AppInfo;
+import cn.youth996.ui.core.DesktopCardSettings;
+import cn.youth996.ui.core.FloatingWindowManager;
 import cn.youth996.ui.core.MainActivity;
 import cn.youth996.ui.core.PipDisplayManager;
 
@@ -169,6 +171,11 @@ public class AppDrawerAdapter extends RecyclerView.Adapter<AppDrawerAdapter.AppV
             container.setOnClickListener(v -> {
                 // 检查Intent是否有效
                 if (appInfo.intent != null) {
+                    // 音乐/地图画中画模式下，打开对应应用时回到桌面用画中画窗口显示
+                    if (isDesktopPipPackage(appInfo.packageName)) {
+                        openOnDesktopPip(appInfo.packageName);
+                        return;
+                    }
                     // 使用上下文启动Activity
                     context.startActivity(appInfo.intent);
                 }
@@ -180,6 +187,28 @@ public class AppDrawerAdapter extends RecyclerView.Adapter<AppDrawerAdapter.AppV
                 showAppInfo(appInfo);
                 return true;
             });
+        }
+
+        /**
+         * 是否为当前开启的音乐/地图画中画应用
+         */
+        private boolean isDesktopPipPackage(String packageName) {
+            boolean musicPip = DesktopCardSettings.isMusicPipMode(context)
+                    && packageName.equals(DesktopCardSettings.getMusicPackage(context));
+            boolean mapPip = FloatingWindowManager.isMapPipMode(context)
+                    && packageName.equals(FloatingWindowManager.getMapPackage(context));
+            return musicPip || mapPip;
+        }
+
+        /** 回到桌面并用画中画窗口打开该应用 */
+        private void openOnDesktopPip(String packageName) {
+            Intent intent = new Intent(context, MainActivity.class);
+            intent.putExtra(PipDisplayManager.EXTRA_PIP_PACKAGE, packageName);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            context.startActivity(intent);
+            if (context instanceof Activity) {
+                ((Activity) context).finish();
+            }
         }
 
         /**

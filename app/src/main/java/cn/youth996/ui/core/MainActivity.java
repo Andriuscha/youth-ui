@@ -52,6 +52,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
@@ -66,6 +67,7 @@ import cn.youth996.ui.manager.CardManager;
 import cn.youth996.ui.manager.MusicPlayerManager;
 import cn.youth996.ui.manager.NotificationMonitor;
 import cn.youth996.ui.manager.ThemeManager;
+import cn.youth996.ui.manager.WeatherManager;
 import cn.youth996.ui.service.MediaNotificationListenerService;
 import cn.youth996.ui.settings.SettingsDialogFragment;
 import cn.youth996.ui.view.BatteryView;
@@ -136,6 +138,18 @@ public class MainActivity extends AppCompatActivity {
     private TextView textGearN;
     private TextView textGearD;
     private TextView textTimeOnly;
+    // 左侧时间组件
+    private TextView textWidgetTime;
+    private TextView textWidgetDate;
+
+    // 右侧天气组件
+    private ImageView imgWeatherIcon;
+    private TextView textWeatherCity;
+    private TextView textWeatherTemp;
+    private TextView textWeatherDesc;
+    private WeatherManager weatherManager;
+    /** 天气缓存有效期：30 分钟 */
+    private static final long WEATHER_REFRESH_INTERVAL_MS = 30 * 60 * 1000L;
     private BatteryView batteryView;
     
     // 高德地图悬浮窗检测（主包名在系统设置-地图设置中可配置）
@@ -235,6 +249,7 @@ public class MainActivity extends AppCompatActivity {
         initDefaultPinnedApps();
         loadInstalledApps();
         setupTimeUpdater();
+        initWeatherWidget();
         setupClickListeners();
         updateAcTempDisplay();
 
@@ -298,7 +313,8 @@ public class MainActivity extends AppCompatActivity {
         boolean threeColumn = DesktopCardSettings.getLayoutMode(this)
                 == DesktopCardSettings.LAYOUT_THREE_COLUMN;
 
-        // 音乐卡片
+        // 音乐卡片：画中画模式下隐藏卡片；
+        // 画中画窗口只在应用被打开过（已有会话）时显示，开启画中画模式本身不再自动拉起应用
         boolean musicPip = DesktopCardSettings.isMusicPipMode(this);
         String musicPackage = DesktopCardSettings.getMusicPackage(this);
         boolean musicReady = musicPip && !musicPackage.isEmpty()
@@ -311,8 +327,9 @@ public class MainActivity extends AppCompatActivity {
                     && pip.isShowing(appliedMusicPipPackage)) {
                 pip.hide(appliedMusicPipPackage);
             }
-            int[] rect = getMusicPipRect();
-            if (pip.show(this, musicPackage, rect[0], rect[1], rect[2], rect[3])) {
+            if (pip.isShowing(musicPackage)) {
+                int[] rect = getMusicPipRect();
+                pip.show(this, musicPackage, rect[0], rect[1], rect[2], rect[3]);
                 appliedMusicPipPackage = musicPackage;
             }
         } else if (appliedMusicPipPackage != null) {
@@ -321,6 +338,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         // 地图卡片：三栏布局下缩窄到左栏，给中间栏留出第三栏画中画位置
+        // 同样只在应用已经打开过（画中画窗口已存在）时同步位置，不主动拉起地图应用
         boolean mapPip = FloatingWindowManager.isMapPipMode(this);
         String mapPackage = getMapPackage();
         if (mapPip) {
@@ -328,8 +346,9 @@ public class MainActivity extends AppCompatActivity {
                     && pip.isShowing(appliedMapPipPackage)) {
                 pip.hide(appliedMapPipPackage);
             }
-            int[] rect = getMapPipRect(threeColumn);
-            if (pip.show(this, mapPackage, rect[0], rect[1], rect[2], rect[3])) {
+            if (pip.isShowing(mapPackage)) {
+                int[] rect = getMapPipRect(threeColumn);
+                pip.show(this, mapPackage, rect[0], rect[1], rect[2], rect[3]);
                 appliedMapPipPackage = mapPackage;
             }
         } else if (appliedMapPipPackage != null) {
@@ -383,6 +402,39 @@ public class MainActivity extends AppCompatActivity {
 
         // 音乐卡片位置/尺寸自定义（在非音乐画中画模式下生效）
         applyMusicCardCustomize();
+
+        // 天气组件避开音乐卡片，卡片隐藏时贴近右上角
+        updateWeatherWidgetPosition();
+    }
+
+    /**
+     * 调整天气组件右边距：
+     * 音乐卡片显示时让出卡片宽度，隐藏或画中画模式下贴近右上角
+     */
+    private void updateWeatherWidgetPosition() {
+        View widget = findViewById(R.id.layout_weather_widget);
+        if (widget == null) {
+            return;
+        }
+        View musicCard = findViewById(R.id.music_player_card);
+        boolean cardVisible = musicCard != null && musicCard.getVisibility() == View.VISIBLE;
+        float density = getResources().getDisplayMetrics().density;
+        int endMargin;
+        if (cardVisible) {
+            int cardWidth = musicCard.getWidth();
+            if (cardWidth <= 0) {
+                cardWidth = getResources().getDimensionPixelSize(R.dimen.music_card_width);
+            }
+            endMargin = cardWidth + Math.round(40 * density);
+        } else {
+            endMargin = Math.round(24 * density);
+        }
+        ViewGroup.MarginLayoutParams params =
+                (ViewGroup.MarginLayoutParams) widget.getLayoutParams();
+        if (params.getMarginEnd() != endMargin) {
+            params.setMarginEnd(endMargin);
+            widget.setLayoutParams(params);
+        }
     }
 
     /**
@@ -853,6 +905,12 @@ public class MainActivity extends AppCompatActivity {
         textGearN = findViewById(R.id.text_gear_n);
         textGearD = findViewById(R.id.text_gear_d);
         textTimeOnly = findViewById(R.id.text_time_only);
+        textWidgetTime = findViewById(R.id.text_widget_time);
+        textWidgetDate = findViewById(R.id.text_widget_date);
+        imgWeatherIcon = findViewById(R.id.img_weather_icon);
+        textWeatherCity = findViewById(R.id.text_weather_city);
+        textWeatherTemp = findViewById(R.id.text_weather_temp);
+        textWeatherDesc = findViewById(R.id.text_weather_desc);
         batteryView = findViewById(R.id.battery_view);
         
         // 档位 / 续航由车机实时数据刷新（见 refreshVehicleState）
@@ -861,7 +919,7 @@ public class MainActivity extends AppCompatActivity {
         loadIconsFromAssets();
         loadStatusBarIcons();
         updateGearDisplay();
-        updateTimeOnly();
+        updateTimeDisplay();
         
         // 设置导航栏按钮文字为白色
         setNavigationBarTextColorWhite();
@@ -1737,16 +1795,6 @@ public class MainActivity extends AppCompatActivity {
     }
     
     /**
-     * 更新仅显示时间（时分格式）
-     */
-    private void updateTimeOnly() {
-        SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.getDefault());
-        if (textTimeOnly != null) {
-            textTimeOnly.setText(timeFormat.format(new Date()));
-        }
-    }
-    
-    /**
      * 从 assets 目录加载图片并设置到 ImageView
      * @param assetPath assets 目录下的图片路径
      * @param imageView 要设置图片的 ImageView
@@ -1902,15 +1950,60 @@ public class MainActivity extends AppCompatActivity {
 
     private void launchApp(AppInfo appInfo) {
         if (appInfo.intent != null) {
+            // 音乐/地图画中画模式下，打开对应应用时直接在画中画窗口内显示，不再全屏打开
+            if (openInCardPipIfNeeded(appInfo.packageName)) {
+                addToRecentApps(appInfo);
+                return;
+            }
             startActivity(appInfo.intent);
             addToRecentApps(appInfo);
         }
     }
 
     /**
+     * 若目标应用是当前配置的音乐/地图画中画应用，则用画中画窗口打开
+     *
+     * @return true 表示已按画中画模式处理（调用方不再全屏启动应用）
+     */
+    public boolean openInCardPipIfNeeded(String packageName) {
+        if (packageName == null || packageName.isEmpty()) {
+            return false;
+        }
+        PipDisplayManager pip = PipDisplayManager.get();
+
+        if (DesktopCardSettings.isMusicPipMode(this)
+                && packageName.equals(DesktopCardSettings.getMusicPackage(this))) {
+            int[] rect = getMusicPipRect();
+            if (pip.show(this, packageName, rect[0], rect[1], rect[2], rect[3])) {
+                appliedMusicPipPackage = packageName;
+                refreshMusicButtonIcon();
+                return true;
+            }
+            return false;
+        }
+
+        if (FloatingWindowManager.isMapPipMode(this)
+                && packageName.equals(getMapPackage())) {
+            boolean threeColumn = DesktopCardSettings.getLayoutMode(this)
+                    == DesktopCardSettings.LAYOUT_THREE_COLUMN;
+            int[] rect = getMapPipRect(threeColumn);
+            if (pip.show(this, packageName, rect[0], rect[1], rect[2], rect[3])) {
+                appliedMapPipPackage = packageName;
+                refreshFloatingMapButtonIcon();
+                return true;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    /**
      * 以画中画小窗打开应用
      */
     private void openInPip(String packageName) {
+        if (openInCardPipIfNeeded(packageName)) {
+            return;
+        }
         PipDisplayManager.get().show(this, packageName);
     }
 
@@ -1952,6 +2045,66 @@ public class MainActivity extends AppCompatActivity {
         Date currentDate = new Date();
         if (textTimeOnly != null) {
             textTimeOnly.setText(timeFormat.format(currentDate));
+        }
+
+        // 左侧时间组件：时间 + 日期/农历/星期
+        if (textWidgetTime != null) {
+            textWidgetTime.setText(timeFormat.format(currentDate));
+        }
+        if (textWidgetDate != null) {
+            String dateText = buildWidgetDateText(currentDate);
+            if (!dateText.contentEquals(textWidgetDate.getText())) {
+                textWidgetDate.setText(dateText);
+            }
+        }
+    }
+
+    /** 组装时间组件的日期行：12月2日 十月廿四 星期三 */
+    private static String buildWidgetDateText(Date date) {
+        SimpleDateFormat dateFormat = new SimpleDateFormat("M月d日", Locale.getDefault());
+        Calendar calendar = Calendar.getInstance();
+        calendar.setTime(date);
+        String[] weekdays = {"日", "一", "二", "三", "四", "五", "六"};
+        String lunar = LunarCalendar.formatMonthDay(date);
+        StringBuilder builder = new StringBuilder(dateFormat.format(date));
+        if (!lunar.isEmpty()) {
+            builder.append(' ').append(lunar);
+        }
+        builder.append(" 星期").append(weekdays[calendar.get(Calendar.DAY_OF_WEEK) - 1]);
+        return builder.toString();
+    }
+
+    // ==================== 天气组件 ====================
+
+    /** 初始化天气组件：先显示上次缓存，再按需联网刷新 */
+    private void initWeatherWidget() {
+        if (weatherManager == null) {
+            weatherManager = new WeatherManager(this);
+        }
+        applyWeatherInfo(weatherManager.loadCached());
+        weatherManager.fetchIfStale(WEATHER_REFRESH_INTERVAL_MS, this::applyWeatherInfo);
+    }
+
+    /** 刷新天气组件显示 */
+    private void applyWeatherInfo(WeatherManager.WeatherInfo info) {
+        if (textWeatherTemp == null) {
+            return;
+        }
+        if (info == null) {
+            if (textWeatherCity != null) {
+                textWeatherCity.setText("定位中");
+            }
+            textWeatherTemp.setText("--℃");
+            textWeatherDesc.setText("天气 --");
+            return;
+        }
+        if (textWeatherCity != null) {
+            textWeatherCity.setText(info.city);
+        }
+        textWeatherDesc.setText(info.text);
+        textWeatherTemp.setText(info.temp + "℃");
+        if (imgWeatherIcon != null) {
+            imgWeatherIcon.setImageResource(info.iconRes);
         }
     }
 
@@ -2178,6 +2331,7 @@ public class MainActivity extends AppCompatActivity {
             if (card != null) {
                 musicCardHidden = card.getVisibility() == View.VISIBLE;
                 card.setVisibility(musicCardHidden ? View.GONE : View.VISIBLE);
+                updateWeatherWidgetPosition();
                 if (!musicCardHidden) {
                     applyMusicCardCustomize();
                 }
@@ -2675,6 +2829,9 @@ public class MainActivity extends AppCompatActivity {
         startVehicleStatePolling();
         startNavMonitor();
         scheduleWallpaperRotation();
+        if (weatherManager != null) {
+            weatherManager.fetchIfStale(WEATHER_REFRESH_INTERVAL_MS, this::applyWeatherInfo);
+        }
         
         // 回到桌面时，如果用户开启了悬浮地图，自动恢复显示
         cn.youth996.ui.core.FloatingWindowManager.resumeAmapFloatMap(this);
