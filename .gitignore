@@ -53,3 +53,11 @@ nbdist/
 build/
 app/build/
 /apk/
+
+######################################################################
+# Release signing
+
+keystore.properties
+keystore/
+*.jks
+*.keystore
