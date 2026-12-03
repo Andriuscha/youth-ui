@@ -158,7 +158,10 @@ public class MediaNotificationListenerService extends NotificationListenerServic
     public void onNotificationRemoved(StatusBarNotification sbn) {
         String packageName = sbn.getPackageName();
         
-        if (isMusicApp(packageName) && packageName.equals(currentPackage)) {
+        // 只有当媒体会话也已销毁时才清空当前播放器信息；
+        // 否则通知被临时移除会让 currentPackage 变成空，影响词源优先级判断
+        if (isMusicApp(packageName) && packageName.equals(currentPackage)
+                && mediaController == null) {
             currentPackage = "";
             currentTitle = "";
             currentArtist = "";
@@ -400,15 +403,22 @@ public class MediaNotificationListenerService extends NotificationListenerServic
         boolean songChanged = title != null && !title.equals(currentTitle);
 
         long durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION);
+        String mediaId = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID);
+        // 通知被移除等场景可能清空 currentPackage，这里从当前会话恢复，
+        // 保证按播放器选择词源的逻辑不失效
+        String pkg = currentPackage;
+        if ((pkg == null || pkg.isEmpty()) && mediaController != null) {
+            pkg = mediaController.getPackageName();
+        }
         try {
             String lyrics = extractLyrics(metadata);
             if (lyrics != null && !lyrics.isEmpty()) {
                 // 播放器自带歌词（如 QQ 音乐），取消可能进行中的联网请求
                 lyricRequestSeq++;
-                currentLyricSongKey = buildSongKey(currentPackage, title, artist);
+                currentLyricSongKey = buildSongKey(pkg, mediaId, title, artist);
                 parseAndNotifyLyrics(lyrics);
             } else {
-                String songKey = buildSongKey(currentPackage, title, artist);
+                String songKey = buildSongKey(pkg, mediaId, title, artist);
                 boolean keyChanged = songKey != null && !songKey.equals(currentLyricSongKey);
                 if (songChanged || keyChanged) {
                     clearLyricsAndNotify();
@@ -417,7 +427,8 @@ public class MediaNotificationListenerService extends NotificationListenerServic
                     }
                     if (DesktopCardSettings.isOnlineLyricsEnabled(this)) {
                         Log.w(TAG, "播放器未提供歌词，尝试联网匹配: " + title + " - " + artist);
-                        fetchLyricsOnline(songKey, title, artist, durationMs);
+                        fetchLyricsOnline(songKey, pkg, mediaId,
+                                title, artist, durationMs);
                     }
                 }
             }
@@ -497,11 +508,15 @@ public class MediaNotificationListenerService extends NotificationListenerServic
     }
 
     /**
-     * 歌曲唯一标识：播放器 + 歌名 + 歌手，用于去重和丢弃过期联网结果
+     * 歌曲唯一标识：播放器 + 歌名 + 歌手，用于去重和丢弃过期联网结果。
+     * 汽水音乐的 MEDIA_ID 即 track_id，优先用它，避免歌名/歌手轻微变化导致重复请求。
      */
-    private String buildSongKey(String pkg, String title, String artist) {
+    private String buildSongKey(String pkg, String mediaId, String title, String artist) {
         if (title == null || title.isEmpty()) {
             return null;
+        }
+        if ("com.luna.music".equals(pkg) && mediaId != null && !mediaId.isEmpty()) {
+            return pkg + "\u0000" + mediaId;
         }
         return (pkg == null ? "" : pkg) + "\u0000" + title + "\u0000"
                 + (artist == null ? "" : artist);
@@ -511,13 +526,16 @@ public class MediaNotificationListenerService extends NotificationListenerServic
      * 播放器没有自带歌词时，用「歌名 + 歌手 + 时长」联网匹配（子线程执行），
      * 匹配成功后复用本地歌词解析与滚动逻辑，结果写入本地缓存。
      */
-    private void fetchLyricsOnline(final String songKey, final String title,
+    private void fetchLyricsOnline(final String songKey, final String pkg,
+                                   final String mediaId, final String title,
                                    final String artist, final long durationMs) {
         if (songKey == null || lyricsFetcher == null
                 || !DesktopCardSettings.isOnlineLyricsEnabled(this)) {
             return;
         }
         final int requestId = ++lyricRequestSeq;
+        Log.d(TAG, "联网歌词请求: " + pkg + " mediaId=" + mediaId
+                + " " + title + " - " + artist);
 
         ExecutorService executor = lyricExecutor;
         if (executor == null || executor.isShutdown()) {
@@ -529,7 +547,7 @@ public class MediaNotificationListenerService extends NotificationListenerServic
             }
             String lrc = null;
             try {
-                lrc = lyricsFetcher.fetch(title, artist, durationMs);
+                lrc = lyricsFetcher.fetch(pkg, mediaId, title, artist, durationMs);
             } catch (Exception e) {
                 Log.w(TAG, "联网歌词获取异常: " + e.getMessage());
             }

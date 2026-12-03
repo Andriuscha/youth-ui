@@ -41,6 +41,8 @@ public class LyricsFetcher {
             "https://c.y.qq.com/soso/fcgi-bin/client_search_cp";
     private static final String QQ_LYRIC =
             "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg";
+    private static final String QISHUI_SHARE =
+            "https://music.douyin.com/qishui/share/track";
 
     private static final Pattern LRC_TAG_PATTERN =
             Pattern.compile("\\[\\d+:\\d+(?:[.:]\\d+)?\\]");
@@ -75,22 +77,63 @@ public class LyricsFetcher {
 
     /**
      * 查询歌词。返回 LRC 文本；无匹配返回 null。结果会缓存到本地。
+     *
+     * @param pkg      当前播放器包名
+     * @param mediaId  MediaSession 的 MEDIA_ID（汽水音乐用作 track_id）
      */
-    public String fetch(String title, String artist, long durationMs) {
+    public String fetch(String pkg, String mediaId, String title,
+                        String artist, long durationMs) {
         if (title == null || title.trim().isEmpty()) {
             return null;
         }
-        String cacheKey = title + "|" + (artist == null ? "" : artist);
+        boolean qishui = "com.luna.music".equals(pkg)
+                && mediaId != null && !mediaId.isEmpty();
+        boolean neteaseApp = isNetEasePackage(pkg);
+        boolean qqApp = isQQMusicPackage(pkg);
+        String cacheKey = qishui ? "qishui:" + mediaId
+                : title + "|" + (artist == null ? "" : artist);
         String cached = readCache(cacheKey);
         if (cached != null) {
             return cached.isEmpty() ? null : cached;
         }
 
         String primaryArtist = firstArtist(artist);
-        // 国内网络下网易云/QQ 音乐响应快、曲库互补，LRCLIB 作为最后兜底
-        String lrc = fetchFromNetEase(title, primaryArtist, durationMs);
-        if (lrc == null) {
-            Log.d(TAG, "网易云未匹配，尝试 QQ 音乐: " + title + " - " + artist);
+        String lrc = null;
+        boolean triedNetease = false;
+        boolean triedQQ = false;
+
+        // 优先使用当前播放器自己的词源：
+        // 汽水音乐 → 汽水分享页；网易云 → 网易云；QQ 音乐 → QQ 音乐
+        if (qishui) {
+            lrc = fetchFromQishui(mediaId);
+            if (lrc != null) {
+                Log.i(TAG, "汽水音乐歌词匹配成功: " + mediaId);
+            } else {
+                Log.d(TAG, "汽水音乐未匹配，继续尝试其他音源: " + mediaId);
+            }
+        } else if (neteaseApp) {
+            lrc = fetchFromNetEase(title, primaryArtist, durationMs);
+            triedNetease = true;
+            if (lrc != null) {
+                Log.i(TAG, "网易云歌词匹配成功: " + title);
+            }
+        } else if (qqApp) {
+            lrc = fetchFromQQ(title, primaryArtist, durationMs);
+            triedQQ = true;
+            if (lrc != null) {
+                Log.i(TAG, "QQ 音乐匹配成功: " + title);
+            }
+        }
+
+        // 兜底链：网易云 → QQ 音乐 → LRCLIB，跳过已经尝试过的优先源
+        if (lrc == null && !triedNetease) {
+            lrc = fetchFromNetEase(title, primaryArtist, durationMs);
+            if (lrc != null) {
+                Log.i(TAG, "网易云歌词匹配成功: " + title);
+            }
+        }
+        if (lrc == null && !triedQQ) {
+            Log.d(TAG, "尝试 QQ 音乐: " + title + " - " + artist);
             lrc = fetchFromQQ(title, primaryArtist, durationMs);
             if (lrc != null) {
                 Log.i(TAG, "QQ 音乐匹配成功: " + title);
@@ -105,6 +148,102 @@ public class LyricsFetcher {
             writeCache(cacheKey, lrc);
         }
         return lrc;
+    }
+
+    // ==================== 汽水音乐 ====================
+
+    private String fetchFromQishui(String trackId) {
+        try {
+            String url = QISHUI_SHARE + "?track_id=" + enc(trackId) + "&auto_play_bgm=1";
+            String html = httpGet(url, null);
+            String json = extractBalancedJson(html, "_ROUTER_DATA");
+            if (json == null) {
+                return null;
+            }
+            JSONObject root = new JSONObject(json);
+            JSONObject loader = root.optJSONObject("loaderData");
+            JSONObject page = loader == null ? null : loader.optJSONObject("track_page");
+            JSONObject audio = page == null ? null : page.optJSONObject("audioWithLyricsOption");
+            JSONObject lyrics = audio == null ? null : audio.optJSONObject("lyrics");
+            JSONArray sentences = lyrics == null ? null : lyrics.optJSONArray("sentences");
+            if (sentences == null) {
+                return null;
+            }
+
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < sentences.length(); i++) {
+                JSONObject sentence = sentences.optJSONObject(i);
+                if (sentence == null) {
+                    continue;
+                }
+                long startMs = sentence.optLong("startMs", -1);
+                String text = optString(sentence, "text");
+                if (startMs < 0 || text == null) {
+                    continue;
+                }
+                text = text.trim();
+                if (text.isEmpty()) {
+                    continue;
+                }
+                sb.append('[').append(formatLrcTime(startMs)).append(']')
+                        .append(text).append('\n');
+            }
+            String lrc = sb.toString();
+            return isLrc(lrc) ? lrc : null;
+        } catch (Exception e) {
+            Log.w(TAG, "汽水音乐歌词获取失败: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * 从分享页 HTML 中提取 _ROUTER_DATA = {...} 的完整 JSON。
+     * 按花括号配对并跳过字符串内容，避免被歌词里的括号截断。
+     */
+    private String extractBalancedJson(String html, String marker) {
+        if (html == null) {
+            return null;
+        }
+        int markerIndex = html.indexOf(marker);
+        if (markerIndex < 0) {
+            return null;
+        }
+        int start = html.indexOf('{', markerIndex);
+        if (start < 0) {
+            return null;
+        }
+        int depth = 0;
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = start; i < html.length(); i++) {
+            char c = html.charAt(i);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inString = false;
+                }
+            } else if (c == '"') {
+                inString = true;
+            } else if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    return html.substring(start, i + 1);
+                }
+            }
+        }
+        return null;
+    }
+
+    private String formatLrcTime(long ms) {
+        long minutes = ms / 60000;
+        long seconds = (ms % 60000) / 1000;
+        long millis = ms % 1000;
+        return String.format(Locale.ROOT, "%02d:%02d.%03d", minutes, seconds, millis);
     }
 
     // ==================== QQ 音乐 ====================
@@ -518,6 +657,16 @@ public class LyricsFetcher {
         }
         return text.toLowerCase(Locale.ROOT)
                 .replaceAll("[\\s\\-_()（）\\[\\]【】·.,，!！?？]", "");
+    }
+
+    private boolean isNetEasePackage(String pkg) {
+        return "com.netease.cloudmusic".equals(pkg)
+                || "com.netease.cloudmusic.iot".equals(pkg);
+    }
+
+    private boolean isQQMusicPackage(String pkg) {
+        return "com.tencent.qqmusic".equals(pkg)
+                || "com.tencent.qqmusiccar".equals(pkg);
     }
 
     private String firstArtist(String artist) {
