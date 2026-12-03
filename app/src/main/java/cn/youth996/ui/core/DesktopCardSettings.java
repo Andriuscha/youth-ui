@@ -24,6 +24,7 @@ public final class DesktopCardSettings {
     private static final String PREFS_NAME = "desktop_card_settings";
     private static final String KEY_MUSIC_PACKAGE = "music_package";
     private static final String KEY_MUSIC_PIP_MODE = "music_pip_mode";
+    private static final String KEY_ONLINE_LYRICS = "online_lyrics_enabled";
     private static final String KEY_LAYOUT_MODE = "layout_mode";
     private static final String KEY_THIRD_PIP_PACKAGE = "third_pip_package";
     private static final String KEY_THIRD_PIP_MODE = "third_pip_mode";
@@ -63,12 +64,30 @@ public final class DesktopCardSettings {
     }
 
     /**
-     * 保存音乐卡片画中画模式开关
+     * 音乐卡片画中画模式开关
      */
     public static void setMusicPipMode(Context context, boolean enabled) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_MUSIC_PIP_MODE, enabled)
+                .apply();
+    }
+
+    /**
+     * 播放器不带歌词时是否允许联网匹配歌词（默认开启）
+     */
+    public static boolean isOnlineLyricsEnabled(Context context) {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_ONLINE_LYRICS, true);
+    }
+
+    /**
+     * 保存联网歌词开关
+     */
+    public static void setOnlineLyricsEnabled(Context context, boolean enabled) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_ONLINE_LYRICS, enabled)
                 .apply();
     }
 

@@ -45,6 +45,7 @@ import cn.youth996.ui.core.FloatingWindowManager;
 import cn.youth996.ui.core.MainActivity;
 import cn.youth996.ui.core.YouthAccessibilityService;
 import cn.youth996.ui.receiver.BootReceiver;
+import cn.youth996.ui.service.MediaNotificationListenerService;
 
 public class SettingsSystemFragment extends Fragment {
 
@@ -73,6 +74,7 @@ public class SettingsSystemFragment extends Fragment {
     private ImageView imgMusicIcon;
     private TextView textMusicPackage;
     private Switch switchMusicPipMode;
+    private Switch switchOnlineLyrics;
 
     private RadioGroup radioGroupLayoutMode;
     private RadioButton radioLayoutTwo;
@@ -143,6 +145,7 @@ public class SettingsSystemFragment extends Fragment {
         imgMusicIcon = view.findViewById(R.id.img_music_icon);
         textMusicPackage = view.findViewById(R.id.text_music_package);
         switchMusicPipMode = view.findViewById(R.id.switch_music_pip_mode);
+        switchOnlineLyrics = view.findViewById(R.id.switch_online_lyrics);
 
         radioGroupLayoutMode = view.findViewById(R.id.radio_group_layout_mode);
         radioLayoutTwo = view.findViewById(R.id.radio_layout_two);
@@ -186,6 +189,9 @@ public class SettingsSystemFragment extends Fragment {
         }
         if (switchMusicPipMode != null && getContext() != null) {
             switchMusicPipMode.setChecked(DesktopCardSettings.isMusicPipMode(requireContext()));
+        }
+        if (switchOnlineLyrics != null && getContext() != null) {
+            switchOnlineLyrics.setChecked(DesktopCardSettings.isOnlineLyricsEnabled(requireContext()));
         }
 
         refreshFloatMapApp();
@@ -736,6 +742,21 @@ public class SettingsSystemFragment extends Fragment {
                 if (isChecked && DesktopCardSettings.getMusicPackage(requireContext()).isEmpty()) {
                     Toast.makeText(requireContext(), "请先选择默认音乐应用",
                             Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        if (switchOnlineLyrics != null) {
+            switchOnlineLyrics.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (getContext() == null) return;
+                DesktopCardSettings.setOnlineLyricsEnabled(requireContext(), isChecked);
+                if (isChecked) {
+                    // 开启后立即为当前歌曲重新匹配歌词
+                    MediaNotificationListenerService service =
+                            MediaNotificationListenerService.getInstance();
+                    if (service != null) {
+                        service.requestOnlineLyricsRefresh();
+                    }
                 }
             });
         }

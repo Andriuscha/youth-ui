@@ -18,16 +18,27 @@ import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import cn.youth996.ui.core.DesktopCardSettings;
+import cn.youth996.ui.manager.LyricsFetcher;
 import kotlin.Suppress;
 
 public class MediaNotificationListenerService extends NotificationListenerService {
     private static final String TAG = "MediaNotificationService";
     private static MediaNotificationListenerService instance = null;
     private static final int POLL_INTERVAL = 500;
+    /** LRC 时间标签：[mm:ss]、[mm:ss.xx]、[mm:ss.xxx] */
+    private static final Pattern LRC_TAG_PATTERN =
+            Pattern.compile("\\[\\d+:\\d+(?:[.:]\\d+)?\\]");
+    /** 带分组的 LRC 时间标签，用于逐行解析 */
+    private static final Pattern LRC_LINE_PATTERN =
+            Pattern.compile("\\[(\\d+):(\\d+)(?:[.:](\\d+))?\\]");
     
     private MediaSessionManager mediaSessionManager;
     private MediaController mediaController;
@@ -42,6 +53,15 @@ public class MediaNotificationListenerService extends NotificationListenerServic
     private boolean isPlaying = false;
     private List<LyricLine> currentLyrics = new ArrayList<>();
     private long currentPosition = 0;
+    /** 上一次解析的歌词原文，避免轮询时反复重解析同一份歌词 */
+    private String lastParsedLyric = null;
+    /** 在线歌词匹配与本地缓存 */
+    private LyricsFetcher lyricsFetcher;
+    private ExecutorService lyricExecutor;
+    /** 在线歌词请求序号，切歌后丢弃过期结果 */
+    private int lyricRequestSeq = 0;
+    /** 当前已处理歌词的歌曲标识（播放器|歌名|歌手） */
+    private String currentLyricSongKey = null;
     
     public interface OnMediaInfoListener {
         void onMediaInfoChanged(String packageName, String title, String artist, Bitmap albumArt, boolean isPlaying);
@@ -91,6 +111,10 @@ public class MediaNotificationListenerService extends NotificationListenerServic
         instance = this;
         Log.i(TAG, "═══════════════════════════════════════════════════════════");
         Log.i(TAG, "【MediaNotificationListenerService】服务已创建");
+
+        lyricsFetcher = new LyricsFetcher(getApplicationContext());
+        // 两个线程：切歌时新请求不必等上一首的慢请求结束（过期结果会被丢弃）
+        lyricExecutor = Executors.newFixedThreadPool(2);
         
         try {
             mediaSessionManager = (MediaSessionManager) getSystemService(Context.MEDIA_SESSION_SERVICE);
@@ -114,6 +138,10 @@ public class MediaNotificationListenerService extends NotificationListenerServic
         super.onDestroy();
         instance = null;
         stopPolling();
+        if (lyricExecutor != null) {
+            lyricExecutor.shutdownNow();
+            lyricExecutor = null;
+        }
         Log.d(TAG, "MediaNotificationListenerService destroyed");
     }
     
@@ -136,6 +164,7 @@ public class MediaNotificationListenerService extends NotificationListenerServic
             currentArtist = "";
             currentAlbumArt = null;
             isPlaying = false;
+            clearLyricsAndNotify();
             
             if (listener != null) {
                 listener.onMediaInfoChanged("", "", "", null, false);
@@ -165,6 +194,7 @@ public class MediaNotificationListenerService extends NotificationListenerServic
                     mediaController = null;
                 }
                 currentPackage = "";
+                clearLyricsAndNotify();
                 notifyUpdate();
             }
         };
@@ -204,23 +234,49 @@ public class MediaNotificationListenerService extends NotificationListenerServic
             
 //            Log.d(TAG, "【媒体会话】检测到 " + controllers.size() + " 个活跃的媒体会话");
             
-            MediaController newController = null;
+            // 优先选择正在播放的会话，避免被其他播放器的残留暂停会话抢占
+            MediaController playingController = null;
+            MediaController pausedController = null;
             for (MediaController controller : controllers) {
-                String pkg = controller.getPackageName();
-                boolean music = isMusicApp(pkg);
-                if (music) {
-                    newController = controller;
-                    break;
+                try {
+                    if (!isMusicApp(controller.getPackageName())) {
+                        continue;
+                    }
+                    PlaybackState state = controller.getPlaybackState();
+                    boolean playing = state != null
+                            && state.getState() == PlaybackState.STATE_PLAYING;
+                    if (playing) {
+                        playingController = controller;
+                        break;
+                    }
+                    if (pausedController == null) {
+                        pausedController = controller;
+                    }
+                } catch (Exception e) {
+                    // 个别车机 ROM 对部分会话读取状态会抛 SecurityException，
+                    // 跳过该会话，不能让一个异常中断整轮会话选择
+                    Log.w(TAG, "【媒体会话】读取会话状态失败，跳过: "
+                            + controller.getPackageName() + " - " + e.getMessage());
                 }
             }
+            MediaController newController =
+                    playingController != null ? playingController : pausedController;
             
-            if (newController != null && newController != mediaController) {
+            boolean sameSession = newController != null && mediaController != null
+                    && newController.getSessionToken().equals(mediaController.getSessionToken());
+            if (newController != null && !sameSession) {
                 if (mediaController != null) {
                     mediaController.unregisterCallback(mediaCallback);
                 }
                 
+                String previousPackage = currentPackage;
                 mediaController = newController;
                 currentPackage = mediaController.getPackageName();
+                Log.i(TAG, "【媒体会话】切换到播放器: " + currentPackage);
+                if (!currentPackage.equals(previousPackage)) {
+                    // 切换播放器时先清空上一个应用的歌词，避免歌词残留
+                    clearLyricsAndNotify();
+                }
 
                 mediaController.registerCallback(mediaCallback);
                 
@@ -341,18 +397,28 @@ public class MediaNotificationListenerService extends NotificationListenerServic
         
         String title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE);
         String artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST);
+        boolean songChanged = title != null && !title.equals(currentTitle);
 
+        long durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION);
         try {
-
-            Bundle bundle = getMediaMetadataBundle(metadata);
-            if (bundle != null) {
-                String lyrics =  bundle.getString(
-                        "android.media.metadata.LYRIC");
-
-                if (lyrics != null && !lyrics.isEmpty()) {
-                    parseAndNotifyLyrics(lyrics);
-                } else {
-                    Log.w(TAG, "No LYRIC found in bundle");
+            String lyrics = extractLyrics(metadata);
+            if (lyrics != null && !lyrics.isEmpty()) {
+                // 播放器自带歌词（如 QQ 音乐），取消可能进行中的联网请求
+                lyricRequestSeq++;
+                currentLyricSongKey = buildSongKey(currentPackage, title, artist);
+                parseAndNotifyLyrics(lyrics);
+            } else {
+                String songKey = buildSongKey(currentPackage, title, artist);
+                boolean keyChanged = songKey != null && !songKey.equals(currentLyricSongKey);
+                if (songChanged || keyChanged) {
+                    clearLyricsAndNotify();
+                    if (songKey != null) {
+                        currentLyricSongKey = songKey;
+                    }
+                    if (DesktopCardSettings.isOnlineLyricsEnabled(this)) {
+                        Log.w(TAG, "播放器未提供歌词，尝试联网匹配: " + title + " - " + artist);
+                        fetchLyricsOnline(songKey, title, artist, durationMs);
+                    }
                 }
             }
         } catch (Exception e) {
@@ -390,29 +456,247 @@ public class MediaNotificationListenerService extends NotificationListenerServic
         if (lyrics == null || lyrics.isEmpty()) {
             return;
         }
+        // 轮询会反复读到同一份元数据，内容未变时跳过，避免歌词反复重置
+        if (lyrics.equals(lastParsedLyric)) {
+            return;
+        }
         
         currentLyrics.clear();
-        Pattern pattern = Pattern.compile("\\[(\\d+):(\\d+)\\.(\\d+)\\](.*)");
         String[] lines = lyrics.split("\n");
         
         for (String line : lines) {
-            Matcher matcher = pattern.matcher(line);
-            if (matcher.find()) {
+            Matcher matcher = LRC_LINE_PATTERN.matcher(line);
+            List<Long> times = new ArrayList<>();
+            int lastTagEnd = -1;
+            while (matcher.find()) {
                 long min = Long.parseLong(matcher.group(1));
                 long sec = Long.parseLong(matcher.group(2));
-                long ms = Long.parseLong(matcher.group(3));
-                String text = matcher.group(4).trim();
-                
-                long time = min * 60 * 1000 + sec * 1000 + ms * 10;
-                
-                if (!text.isEmpty()) {
-                    currentLyrics.add(new LyricLine(time, text));
-                }
+                times.add(min * 60 * 1000 + sec * 1000 + parseFractionMs(matcher.group(3)));
+                lastTagEnd = matcher.end();
+            }
+            if (times.isEmpty() || lastTagEnd < 0) {
+                continue;
+            }
+            // 一行可能有多个时间标签，标签之后才是歌词正文
+            String text = line.substring(lastTagEnd).trim();
+            if (text.isEmpty()) {
+                continue;
+            }
+            for (long time : times) {
+                currentLyrics.add(new LyricLine(time, text));
             }
         }
+        // 多时间标签可能导致行序错乱，统一按时间排序
+        Collections.sort(currentLyrics, (a, b) -> Long.compare(a.time, b.time));
         
+        lastParsedLyric = lyrics;
         if (!currentLyrics.isEmpty()) {
+            currentPosition = -1;
             startLyricsSync();
+        }
+    }
+
+    /**
+     * 歌曲唯一标识：播放器 + 歌名 + 歌手，用于去重和丢弃过期联网结果
+     */
+    private String buildSongKey(String pkg, String title, String artist) {
+        if (title == null || title.isEmpty()) {
+            return null;
+        }
+        return (pkg == null ? "" : pkg) + "\u0000" + title + "\u0000"
+                + (artist == null ? "" : artist);
+    }
+
+    /**
+     * 播放器没有自带歌词时，用「歌名 + 歌手 + 时长」联网匹配（子线程执行），
+     * 匹配成功后复用本地歌词解析与滚动逻辑，结果写入本地缓存。
+     */
+    private void fetchLyricsOnline(final String songKey, final String title,
+                                   final String artist, final long durationMs) {
+        if (songKey == null || lyricsFetcher == null
+                || !DesktopCardSettings.isOnlineLyricsEnabled(this)) {
+            return;
+        }
+        final int requestId = ++lyricRequestSeq;
+
+        ExecutorService executor = lyricExecutor;
+        if (executor == null || executor.isShutdown()) {
+            return;
+        }
+        executor.execute(() -> {
+            if (requestId != lyricRequestSeq) {
+                return; // 已切歌，任务开始前就作废，避免无效网络请求
+            }
+            String lrc = null;
+            try {
+                lrc = lyricsFetcher.fetch(title, artist, durationMs);
+            } catch (Exception e) {
+                Log.w(TAG, "联网歌词获取异常: " + e.getMessage());
+            }
+            final String result = lrc;
+            handler.post(() -> {
+                if (!DesktopCardSettings.isOnlineLyricsEnabled(
+                        MediaNotificationListenerService.this)) {
+                    return; // 用户已关闭联网歌词
+                }
+                if (requestId != lyricRequestSeq || !songKey.equals(currentLyricSongKey)) {
+                    return; // 已切歌，丢弃过期结果
+                }
+                if (result != null && !result.trim().isEmpty()) {
+                    Log.i(TAG, "联网歌词匹配成功: " + title);
+                    parseAndNotifyLyrics(result);
+                } else {
+                    Log.w(TAG, "联网歌词未匹配到: " + title + " - " + artist);
+                }
+            });
+        });
+    }
+
+    /**
+     * 联网歌词开关打开后调用：对当前歌曲立即重新尝试匹配，无需等下一首
+     */
+    public void requestOnlineLyricsRefresh() {
+        if (handler == null) {
+            return;
+        }
+        handler.post(() -> {
+            currentLyricSongKey = null;
+            if (mediaController != null) {
+                updateFromMediaController();
+            } else {
+                refreshMediaSessions();
+            }
+        });
+    }
+
+    /**
+     * 从多个来源查找歌词：
+     * 1. MediaSession 元数据（标准 key 与各播放器的自定义 key）
+     * 2. MediaController 扩展数据
+     * 3. PlaybackState 扩展数据
+     */
+    private String extractLyrics(MediaMetadata metadata) {
+        String lyric = pickLyricFromBundle(
+                metadata == null ? null : getMediaMetadataBundle(metadata));
+        if (lyric != null) {
+            return lyric;
+        }
+        if (mediaController == null) {
+            return null;
+        }
+        try {
+            lyric = pickLyricFromBundle(mediaController.getExtras());
+            if (lyric != null) {
+                return lyric;
+            }
+            PlaybackState state = mediaController.getPlaybackState();
+            if (state != null) {
+                lyric = pickLyricFromBundle(state.getExtras());
+                if (lyric != null) {
+                    return lyric;
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "读取媒体会话扩展歌词失败: " + e.getMessage());
+        }
+        return null;
+    }
+
+    /**
+     * 在 Bundle 中挑选 LRC 歌词：先看标准 key，再扫描含 lyric / lrc 的自定义 key，
+     * 多个候选取时间标签最多的一份（通常是完整歌词）。
+     */
+    private String pickLyricFromBundle(Bundle bundle) {
+        if (bundle == null || bundle.isEmpty()) {
+            return null;
+        }
+        
+        String standard = asText(bundle.get("android.media.metadata.LYRIC"));
+        if (looksLikeLrc(standard)) {
+            return standard;
+        }
+        
+        String best = null;
+        int bestTagCount = 0;
+        for (String key : bundle.keySet()) {
+            if (key == null) {
+                continue;
+            }
+            String lower = key.toLowerCase(java.util.Locale.ROOT);
+            if (!lower.contains("lyric") && !lower.contains("lrc")) {
+                continue;
+            }
+            if ("android.media.metadata.LYRIC".equals(key)) {
+                continue;
+            }
+            String text = asText(bundle.get(key));
+            if (!looksLikeLrc(text)) {
+                continue;
+            }
+            int tagCount = countLrcTags(text);
+            if (tagCount > bestTagCount) {
+                best = text;
+                bestTagCount = tagCount;
+            }
+        }
+        return best;
+    }
+
+    private String asText(Object value) {
+        return value instanceof CharSequence ? value.toString() : null;
+    }
+
+    private boolean looksLikeLrc(String text) {
+        return text != null && LRC_TAG_PATTERN.matcher(text).find();
+    }
+
+    private int countLrcTags(String text) {
+        if (text == null) {
+            return 0;
+        }
+        int count = 0;
+        Matcher matcher = LRC_TAG_PATTERN.matcher(text);
+        while (matcher.find()) {
+            count++;
+        }
+        return count;
+    }
+
+    /**
+     * 小数部分转毫秒：1 位 = 百毫秒，2 位 = 十毫秒，3 位 = 毫秒
+     */
+    private long parseFractionMs(String fraction) {
+        if (fraction == null || fraction.isEmpty()) {
+            return 0;
+        }
+        if (fraction.length() > 3) {
+            fraction = fraction.substring(0, 3);
+        }
+        long value = Long.parseLong(fraction);
+        if (fraction.length() == 1) {
+            return value * 100;
+        }
+        if (fraction.length() == 2) {
+            return value * 10;
+        }
+        return value;
+    }
+
+    /**
+     * 清空当前歌词并通知 UI，用于切歌、切换播放器或歌曲无歌词的场景
+     */
+    private void clearLyricsAndNotify() {
+        if (currentLyrics.isEmpty() && lastParsedLyric == null) {
+            return;
+        }
+        currentLyrics.clear();
+        lastParsedLyric = null;
+        currentPosition = -1;
+        if (handler != null) {
+            handler.removeCallbacks(lyricsSyncRunnable);
+        }
+        if (lyricsListener != null) {
+            lyricsListener.onLyricsUpdate(new ArrayList<>(), 0);
         }
     }
     
@@ -436,20 +720,23 @@ public class MediaNotificationListenerService extends NotificationListenerServic
         
         try {
             PlaybackState state = mediaController.getPlaybackState();
-            if (state != null) {
-                long position = state.getPosition();
-                if (position != currentPosition) {
-                    currentPosition = position;
-                    
-                    int index = findCurrentLyricIndex(position);
-                    if (index >= 0 && lyricsListener != null) {
-                        // 传递完整歌词列表，由 UI 层根据可用空间决定显示多少行
-                        List<String> texts = new ArrayList<>(currentLyrics.size());
-                        for (LyricLine line : currentLyrics) {
-                            texts.add(line.text);
-                        }
-                        lyricsListener.onLyricsUpdate(texts, index);
+            // 部分播放器（如汽水音乐）会返回 POSITION_UNKNOWN(-1)，
+            // 按 0 处理，保证歌词至少能显示，后续位置恢复后继续滚动
+            long position = state == null ? 0 : state.getPosition();
+            if (position < 0) {
+                position = 0;
+            }
+            if (position != currentPosition) {
+                currentPosition = position;
+                
+                int index = findCurrentLyricIndex(position);
+                if (index >= 0 && lyricsListener != null) {
+                    // 传递完整歌词列表，由 UI 层根据可用空间决定显示多少行
+                    List<String> texts = new ArrayList<>(currentLyrics.size());
+                    for (LyricLine line : currentLyrics) {
+                        texts.add(line.text);
                     }
+                    lyricsListener.onLyricsUpdate(texts, index);
                 }
             }
         } catch (Exception e) {
@@ -520,6 +807,8 @@ public class MediaNotificationListenerService extends NotificationListenerServic
                         currentAlbumArt = largeIcon;
                         isPlaying = playing;
                         
+                        // 通知方式拿不到歌词，切歌/切应用时清掉上一首的歌词
+                        clearLyricsAndNotify();
                         notifyUpdate();
                         break;
                     }

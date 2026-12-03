@@ -519,14 +519,19 @@ public class MusicPlayerManager {
     }
 
     /**
-     * 由外部歌词服务驱动：传入完整歌词文本（已去除时间标签）和当前行索引
+     * 由外部歌词服务驱动：传入完整歌词文本（已去除时间标签）和当前行索引。
+     * 传空列表表示当前歌曲无歌词，用于清空卡片与灵动岛上的残留歌词。
      */
     public void updateLyrics(List<String> lyrics, int index) {
-        if (lyrics == null || lyrics.isEmpty()) return;
+        if (lyrics == null) {
+            lyrics = new ArrayList<>();
+        }
         this.lyricTexts = lyrics;
         // 置空内置歌词源，避免内置定时器与外部驱动互相覆盖
         this.currentLyrics = new String[0];
-        this.currentLyricIndex = index;
+        this.currentLyricIndex = lyrics.isEmpty()
+                ? 0
+                : Math.max(0, Math.min(index, lyrics.size() - 1));
         updateLyricsDisplay();
     }
     
