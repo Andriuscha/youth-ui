@@ -43,6 +43,7 @@ import cn.youth996.ui.adb.AdbProtocolClient;
 import cn.youth996.ui.core.DesktopCardSettings;
 import cn.youth996.ui.core.FloatingWindowManager;
 import cn.youth996.ui.core.MainActivity;
+import cn.youth996.ui.core.YouthAccessibilityService;
 import cn.youth996.ui.receiver.BootReceiver;
 
 public class SettingsSystemFragment extends Fragment {
@@ -498,45 +499,138 @@ public class SettingsSystemFragment extends Fragment {
     }
 
     /**
-     * 唤醒车机 ADB 开关页，按车型/固件依次尝试：
-     * 1. 带 requestCode 的 BYD 验证页（免扫码直达）；
-     * 2. BYD 开发工具入口（进入后点「LOG控制/测试工具」）；
-     * 3. 拨号指令 *#91532547#*（老固件）。
+     * 打开车机 ADB 开关页。
+     * <p>
+     * 车机的 ADB 开关页不对外导出，且进入时会校验 shared_prefs 里的 IS_VERIFY 标记，
+     * 未校验会立即退出。流程：写入 IS_VERIFY=1 → 结束开发工具旧进程 → 打开开发工具 →
+     * 无障碍点开「LOG控制/测试工具」页，后续开关由用户自行操作。
      */
     private void wakeAdbPage() {
         if (getContext() == null) return;
-        Context context = requireContext();
+        final Context context = requireContext();
+        Toast.makeText(context, "正在打开 ADB 开关页…", Toast.LENGTH_SHORT).show();
 
+        writeDevToolsVerifyFlag(context);
+
+        new Thread(() -> {
+            killDevToolsProcessIfAdbReady(context);
+            try {
+                Thread.sleep(300);
+            } catch (InterruptedException ignored) {
+            }
+            if (getActivity() != null) {
+                getActivity().runOnUiThread(() -> openDevToolsAndGuide(context));
+            }
+        }).start();
+    }
+
+    /** 向 BYD 账号服务写入开发工具校验标记，跳过扫码校验，否则 LOG 页会立即退出 */
+    private void writeDevToolsVerifyFlag(Context context) {
         try {
-            Intent verify = new Intent("android.byd.intent.action.VERIFICATION");
-            verify.putExtra("Development.verify.requestCode", 1);
-            verify.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(verify);
-            return;
+            Intent save = new Intent("byd.intent.action.SAVE_FILE");
+            save.setPackage("com.byd.accountservice");
+            save.putExtra("file_path", "/data/data/com.byd.byddevelopmenttools/shared_prefs/");
+            save.putExtra("file_name", "com.byd.byddevelopmenttools.xml");
+            save.putExtra("str_value", "<map><int name=\"IS_VERIFY\" value=\"1\" /></map>");
+            context.sendBroadcast(save);
         } catch (Exception e) {
-            Log.w("SettingsSystemFragment", "打开验证页失败: " + e.getMessage());
+            Log.w("SettingsSystemFragment", "写入开发工具校验标记失败: " + e.getMessage());
         }
+    }
 
+    /** 本机 ADB 可用时结束开发工具旧进程，否则它缓存了旧的 SharedPreferences，页面会被判定为未校验 */
+    private void killDevToolsProcessIfAdbReady(Context context) {
+        boolean reachable = false;
+        try (java.net.Socket probe = new java.net.Socket()) {
+            probe.connect(new java.net.InetSocketAddress("127.0.0.1", 5555), 400);
+            reachable = true;
+        } catch (Exception ignored) {
+        }
+        if (!reachable) return;
+
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        try {
+            new AdbProtocolClient(context, "127.0.0.1", 5555).executeShellCommands(
+                    new String[]{"am kill com.byd.byddevelopmenttools"},
+                    new AdbProtocolClient.AdbCallback() {
+                        @Override
+                        public void onConnectionSuccess() {
+                        }
+
+                        @Override
+                        public void onConnectionFailed(String error) {
+                            latch.countDown();
+                        }
+
+                        @Override
+                        public void onCommandExecuted(boolean success, String output) {
+                            latch.countDown();
+                        }
+
+                        @Override
+                        public void onPermissionGranted() {
+                        }
+                    });
+            latch.await(1200, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (Exception e) {
+            Log.w("SettingsSystemFragment", "结束开发工具进程失败: " + e.getMessage());
+        }
+    }
+
+    private void openDevToolsAndGuide(Context context) {
         try {
             Intent devTools = new Intent("android.byd.intent.action.BYD_DEVELOPMENT_TOOLS");
             devTools.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(devTools);
-            Toast.makeText(context, "请点「LOG控制/测试工具」进入ADB开关页",
-                    Toast.LENGTH_LONG).show();
-            return;
+            context.startActivity(devTools);
         } catch (Exception e) {
             Log.w("SettingsSystemFragment", "打开开发工具失败: " + e.getMessage());
+            dialAdbVerifyCode();
+            return;
         }
+        autoNavigateToAdbSwitch();
+    }
 
+    /** 用无障碍打开开发工具里的「LOG控制/测试工具」页；页面内的开关由用户自行操作 */
+    private void autoNavigateToAdbSwitch() {
+        final YouthAccessibilityService service = YouthAccessibilityService.getInstance();
+        if (service == null) {
+            if (getContext() != null) {
+                Toast.makeText(requireContext(), "请点「LOG控制/测试工具」进入 ADB 开关页",
+                        Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        new Thread(() -> {
+            try {
+                Thread.sleep(600);
+                if (service.hasNodeText("LOG控制开关")) return;
+                if (!clickByText(service, "LOG控制/测试工具", 16)) {
+                    Log.w("SettingsSystemFragment", "无障碍：未找到开发工具入口");
+                }
+            } catch (InterruptedException ignored) {
+            }
+        }).start();
+    }
+
+    private boolean clickByText(YouthAccessibilityService service, String text, int attempts)
+            throws InterruptedException {
+        for (int i = 0; i < attempts; i++) {
+            if (service.findAndClickNodeByText(text)) return true;
+            Thread.sleep(300);
+        }
+        return false;
+    }
+
+    private void dialAdbVerifyCode() {
         try {
             Intent dial = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:*#91532547#*"));
             dial.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(dial);
-            Toast.makeText(context, "当前车型请用拨号指令进入ADB页",
-                    Toast.LENGTH_LONG).show();
         } catch (Exception e) {
-            Toast.makeText(context, "当前车型不支持，请手动打开开发工具",
-                    Toast.LENGTH_LONG).show();
+            if (getContext() != null) {
+                Toast.makeText(requireContext(), "当前车型不支持，请手动打开开发工具",
+                        Toast.LENGTH_LONG).show();
+            }
         }
     }
 

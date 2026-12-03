@@ -400,6 +400,35 @@ public class YouthAccessibilityService extends AccessibilityService {
         }
     }
 
+    public boolean hasNodeText(String text) {
+        AccessibilityNodeInfo rootNode = getRootInActiveWindow();
+        if (rootNode == null) return false;
+        try {
+            return containsText(rootNode, text);
+        } finally {
+            rootNode.recycle();
+        }
+    }
+
+    private boolean containsText(AccessibilityNodeInfo node, String text) {
+        if (node == null) return false;
+        CharSequence nodeText = node.getText();
+        if (nodeText != null && nodeText.toString().contains(text)) return true;
+
+        int childCount = node.getChildCount();
+        for (int i = 0; i < childCount; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) {
+                try {
+                    if (containsText(child, text)) return true;
+                } finally {
+                    child.recycle();
+                }
+            }
+        }
+        return false;
+    }
+
     private boolean findAndClickNode(AccessibilityNodeInfo node, String text, boolean recursive) {
         if (node == null) return false;
 
