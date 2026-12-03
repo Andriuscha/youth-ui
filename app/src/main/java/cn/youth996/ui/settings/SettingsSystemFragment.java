@@ -55,6 +55,7 @@ public class SettingsSystemFragment extends Fragment {
     private Switch switchShowStatusbar;
     private Switch switchShowNavbar;
     private Switch switchKeepScreenOn;
+    private LinearLayout layoutWakeAdbPage;
     private Switch switchAdbAuthorized;
     private TextView textAdbStatus;
     private Switch switchDefaultLauncher;
@@ -126,6 +127,7 @@ public class SettingsSystemFragment extends Fragment {
         switchShowStatusbar = view.findViewById(R.id.switch_show_statusbar);
         switchShowNavbar = view.findViewById(R.id.switch_show_navbar);
         switchKeepScreenOn = view.findViewById(R.id.switch_keep_screen_on);
+        layoutWakeAdbPage = view.findViewById(R.id.layout_wake_adb_page);
         switchAdbAuthorized = view.findViewById(R.id.switch_adb_authorized);
         textAdbStatus = view.findViewById(R.id.text_adb_status);
         switchDefaultLauncher = view.findViewById(R.id.switch_default_launcher);
@@ -495,6 +497,49 @@ public class SettingsSystemFragment extends Fragment {
                 .show();
     }
 
+    /**
+     * 唤醒车机 ADB 开关页，按车型/固件依次尝试：
+     * 1. 带 requestCode 的 BYD 验证页（免扫码直达）；
+     * 2. BYD 开发工具入口（进入后点「LOG控制/测试工具」）；
+     * 3. 拨号指令 *#91532547#*（老固件）。
+     */
+    private void wakeAdbPage() {
+        if (getContext() == null) return;
+        Context context = requireContext();
+
+        try {
+            Intent verify = new Intent("android.byd.intent.action.VERIFICATION");
+            verify.putExtra("Development.verify.requestCode", 1);
+            verify.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(verify);
+            return;
+        } catch (Exception e) {
+            Log.w("SettingsSystemFragment", "打开验证页失败: " + e.getMessage());
+        }
+
+        try {
+            Intent devTools = new Intent("android.byd.intent.action.BYD_DEVELOPMENT_TOOLS");
+            devTools.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(devTools);
+            Toast.makeText(context, "请点「LOG控制/测试工具」进入ADB开关页",
+                    Toast.LENGTH_LONG).show();
+            return;
+        } catch (Exception e) {
+            Log.w("SettingsSystemFragment", "打开开发工具失败: " + e.getMessage());
+        }
+
+        try {
+            Intent dial = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:*#91532547#*"));
+            dial.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(dial);
+            Toast.makeText(context, "当前车型请用拨号指令进入ADB页",
+                    Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(context, "当前车型不支持，请手动打开开发工具",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void openHomeSettings() {
         if (getContext() == null) return;
         try {
@@ -529,6 +574,10 @@ public class SettingsSystemFragment extends Fragment {
         if (switchShowStatusbar != null) {
             switchShowStatusbar.setOnCheckedChangeListener((buttonView, isChecked) ->
                     applyBarSwitch(isChecked, KEY_SHOW_STATUSBAR));
+        }
+
+        if (layoutWakeAdbPage != null) {
+            layoutWakeAdbPage.setOnClickListener(v -> wakeAdbPage());
         }
 
         if (layoutNotificationPermission != null) {
