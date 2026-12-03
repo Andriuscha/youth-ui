@@ -621,8 +621,6 @@ public class MainActivity extends AppCompatActivity {
         cn.youth996.ui.core.FloatingWindowManager.MapCustomize c =
                 cn.youth996.ui.core.FloatingWindowManager.getMusicCustomize(this);
         float density = getResources().getDisplayMetrics().density;
-        int screenW = getResources().getDisplayMetrics().widthPixels;
-        int screenH = getResources().getDisplayMetrics().heightPixels;
 
         ViewGroup.LayoutParams lp = musicCard.getLayoutParams();
         Log.d(TAG, "[MusicCustomize] lp type=" + (lp == null ? "null" : lp.getClass().getSimpleName())
@@ -630,11 +628,11 @@ public class MainActivity extends AppCompatActivity {
         if (!(lp instanceof FrameLayout.LayoutParams)) return;
         FrameLayout.LayoutParams mlp = (FrameLayout.LayoutParams) lp;
 
-        int minMargin = (int) (8 * density);
-        int widthPx = Math.max((int)(100 * density), Math.min(screenW - minMargin * 2, (int)(c.widthDp * density)));
-        int heightPx = Math.max((int)(80 * density), Math.min(screenH - minMargin * 2, (int)(c.heightDp * density)));
-        int leftPx = Math.max(minMargin, Math.min(screenW - widthPx - minMargin, (int)(c.leftDp * density)));
-        int topPx = Math.max(minMargin, Math.min(screenH - heightPx - minMargin, (int)(c.topDp * density)));
+        int[] rect = cn.youth996.ui.core.FloatingWindowManager.getMusicCardRect(this, c);
+        int leftPx = rect[0];
+        int topPx = rect[1];
+        int widthPx = rect[2];
+        int heightPx = rect[3];
 
         // 方案：FrameLayout 里用 gravity=TOP|START 锁死左上角锚点，
         // 然后 setMargins(leftPx, topPx, 0, 0) —— 这在 FrameLayout 里能正确工作
@@ -773,15 +771,7 @@ public class MainActivity extends AppCompatActivity {
      * 把 dp 自定义值换算成屏幕像素矩形，并限制不出屏
      */
     private int[] customizeToPipRect(FloatingWindowManager.MapCustomize c) {
-        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
-        float density = metrics.density;
-        int screenWidth = metrics.widthPixels;
-        int screenHeight = metrics.heightPixels;
-        int x = Math.max(0, Math.min(Math.round(c.leftDp * density), screenWidth));
-        int y = Math.max(0, Math.min(Math.round(c.topDp * density), screenHeight));
-        int width = Math.max(1, Math.min(Math.round(c.widthDp * density), screenWidth - x));
-        int height = Math.max(1, Math.min(Math.round(c.heightDp * density), screenHeight - y));
-        return new int[]{x, y, width, height};
+        return FloatingWindowManager.getPipRect(this, c);
     }
 
     /**

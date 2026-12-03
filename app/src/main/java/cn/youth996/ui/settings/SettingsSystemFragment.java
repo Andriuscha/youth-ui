@@ -28,6 +28,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -1131,6 +1132,8 @@ public class SettingsSystemFragment extends Fragment {
 
         final boolean wasEnabled = FloatingWindowManager.isMusicCustomizeEnabled(ctx);
         final FloatingWindowManager.MapCustomize oldValue = FloatingWindowManager.getMusicCustomize(ctx);
+        // 设置弹窗期间悬浮地图被暂停，关闭设置时又跳过了自动恢复，这里记录用于结束后恢复
+        final boolean restoreFloatMap = floatMapWasShowingBeforeSettings();
         final boolean[] confirmed = {false};
 
         FloatingWindowManager.MapCustomize current = wasEnabled
@@ -1163,34 +1166,114 @@ public class SettingsSystemFragment extends Fragment {
                 R.id.stepper_height, R.id.stepper_corner
         };
 
-        // 参数变化即写入并实时应用到桌面上的真实音乐卡片
-        Runnable applyLive = () -> {
-            FloatingWindowManager.setMusicCustomize(ctx, toCustomize(values));
-            if (activity != null) activity.applyMusicCardCustomizeLive();
-        };
+        final View musicCard = activity != null
+                ? activity.findViewById(R.id.music_player_card) : null;
 
-        android.app.Dialog dialog = createCustomizeDialog(dialogView,
-                "音乐卡片窗口自定义", false);
+        // 音乐卡片坐标是相对桌面容器（Activity 内容区）的，而边框对话框用的是屏幕坐标；
+        // 记录父容器在屏幕上的位置/尺寸，用于平移 + 裁剪边框，保证与真实卡片完全重合。
+        final int[] parentBox = new int[4];
+        parentBox[2] = ctx.getResources().getDisplayMetrics().widthPixels;
+        parentBox[3] = ctx.getResources().getDisplayMetrics().heightPixels;
+        if (musicCard != null && musicCard.getParent() instanceof View) {
+            View parent = (View) musicCard.getParent();
+            int[] loc = new int[2];
+            parent.getLocationOnScreen(loc);
+            parentBox[0] = loc[0];
+            parentBox[1] = loc[1];
+            parentBox[2] = parent.getWidth();
+            parentBox[3] = parent.getHeight();
+        }
+
+        // 以真实卡片当前的屏幕位置/尺寸为锚点，校准"计算矩形 → 实际渲染"的偏移。
+        // 这样打开面板时边框与卡片完全重合，之后随数值变化同步平移/缩放。
+        final int[] baseValues = values.clone();
+        final int[] baseFormula = FloatingWindowManager.getMusicCardRect(ctx, toCustomize(baseValues));
+        baseFormula[0] += parentBox[0];
+        baseFormula[1] += parentBox[1];
+        int dx = 0, dy = 0, dw = 0, dh = 0;
+        if (musicCard != null && musicCard.getWidth() > 0 && musicCard.getHeight() > 0) {
+            int[] loc = new int[2];
+            musicCard.getLocationOnScreen(loc);
+            dx = loc[0] - baseFormula[0];
+            dy = loc[1] - baseFormula[1];
+            dw = musicCard.getWidth() - baseFormula[2];
+            dh = musicCard.getHeight() - baseFormula[3];
+        }
+        final int offsetX = dx, offsetY = dy, offsetW = dw, offsetH = dh;
+
+        // 音乐卡背景是全透明的，真正可见的是被 16dp padding 内缩后的模糊背景，
+        // 所以边框要按卡片内边距再内缩，才能和用户看到的“卡片”完全重合。
+        final int padLeft = musicCard != null ? musicCard.getPaddingLeft() : 0;
+        final int padTop = musicCard != null ? musicCard.getPaddingTop() : 0;
+        final int padRight = musicCard != null ? musicCard.getPaddingRight() : 0;
+        final int padBottom = musicCard != null ? musicCard.getPaddingBottom() : 0;
+
+        // 边框即真实卡片：调整过程中只更新边框位置/大小，不动桌面上的真实卡片
+        final BorderOverlay overlay = createBorderOverlayDialog(dialogView, "音乐卡片窗口自定义");
+        final float densityForBorder = ctx.getResources().getDisplayMetrics().density;
+        Runnable applyLive = () -> {
+            int[] rect = FloatingWindowManager.getMusicCardRect(ctx, toCustomize(values));
+            // 平移到屏幕坐标，并叠加与真实卡片的校准偏移
+            rect[0] += parentBox[0] + offsetX;
+            rect[1] += parentBox[1] + offsetY;
+            rect[2] = Math.max(1, rect[2] + offsetW);
+            rect[3] = Math.max(1, rect[3] + offsetH);
+            // 内缩到卡片真实可见区域（去掉 padding）
+            rect[0] += padLeft;
+            rect[1] += padTop;
+            rect[2] = Math.max(1, rect[2] - padLeft - padRight);
+            rect[3] = Math.max(1, rect[3] - padTop - padBottom);
+            // 与父容器可见区域求交集（真实卡片超出桌面容器时会被裁剪）
+            if (parentBox[2] > 0 && parentBox[3] > 0) {
+                int left = Math.max(rect[0], parentBox[0]);
+                int top = Math.max(rect[1], parentBox[1]);
+                int right = Math.min(rect[0] + rect[2], parentBox[0] + parentBox[2]);
+                int bottom = Math.min(rect[1] + rect[3], parentBox[1] + parentBox[3]);
+                rect[0] = left;
+                rect[1] = top;
+                rect[2] = Math.max(1, right - left);
+                rect[3] = Math.max(1, bottom - top);
+            }
+            overlay.updateBorder(rect, values[4], densityForBorder);
+        };
 
         for (int i = 0; i < ids.length; i++) {
             LinearLayout stepper = dialogView.findViewById(ids[i]);
             bindStepperEditText(stepper, values, i, step[i], min[i], max[i], applyLive);
         }
 
+        // 调整期间隐藏真实音乐卡片，只保留与卡片等大等位的边框
+        final int previousVisibility = musicCard != null
+                ? musicCard.getVisibility() : View.VISIBLE;
+        if (musicCard != null) {
+            musicCard.setVisibility(View.INVISIBLE);
+        }
+
         dismissSettingsDialog();
         applyLive.run();
 
-        dialog.setOnDismissListener(d -> {
+        overlay.dialog.setOnDismissListener(d -> {
             if (!confirmed[0]) {
-                // 取消：恢复原有配置并还原桌面窗口状态
+                // 取消：恢复原有配置并还原桌面上的音乐卡片
                 FloatingWindowManager.setMusicCustomize(ctx,
                         new FloatingWindowManager.MapCustomize(wasEnabled,
                                 oldValue.topDp, oldValue.leftDp, oldValue.widthDp,
                                 oldValue.heightDp, oldValue.cornerDp));
-                if (activity != null) activity.restoreDesktopWindowsAfterCustomize();
+                if (activity != null) {
+                    activity.restoreDesktopWindowsAfterCustomize();
+                    activity.applyMusicCardCustomize();
+                }
+                if (musicCard != null) {
+                    musicCard.setVisibility(previousVisibility);
+                }
+            }
+            if (restoreFloatMap) {
+                FloatingWindowManager.showAmapFloatMap(ctx);
             }
             refreshMusicCardCustomizeStatus();
         });
+
+        dialogView.findViewById(R.id.btn_cancel).setOnClickListener(v -> overlay.dialog.dismiss());
 
         dialogView.findViewById(R.id.btn_reset).setOnClickListener(v -> {
             FloatingWindowManager.MapCustomize def =
@@ -1212,9 +1295,17 @@ public class SettingsSystemFragment extends Fragment {
         dialogView.findViewById(R.id.btn_ok).setOnClickListener(v -> {
             confirmed[0] = true;
             FloatingWindowManager.setMusicCustomize(ctx, toCustomize(values));
-            if (activity != null) activity.applyMusicCardCustomizeLive();
+            if (activity != null) {
+                if (previousVisibility == View.VISIBLE) {
+                    // 调整前显示中：按新参数重新打开
+                    activity.applyMusicCardCustomizeLive();
+                } else if (musicCard != null) {
+                    // 调整前就是隐藏状态：保持隐藏，不主动打开
+                    musicCard.setVisibility(previousVisibility);
+                }
+            }
             refreshMusicCardCustomizeStatus();
-            dialog.dismiss();
+            overlay.dialog.dismiss();
         });
     }
 
@@ -1248,7 +1339,8 @@ public class SettingsSystemFragment extends Fragment {
 
     /**
      * 弹出画中画窗口自定义对话框（地图/音乐共用）。
-     * 画中画卡片圆角由背景 drawable 固定，因此隐藏圆角设置行。
+     * 调整期间隐藏真实画中画窗口，只显示与其等大等位的边框；
+     * 确定/取消后按对应配置重新打开（原本没打开则不主动拉起）。
      */
     private void showPipCustomizeDialog(boolean map) {
         if (getContext() == null) return;
@@ -1262,12 +1354,20 @@ public class SettingsSystemFragment extends Fragment {
             cornerRow.setVisibility(View.GONE);
         }
 
+        final String pipPackage = map
+                ? FloatingWindowManager.getMapPackage(ctx)
+                : DesktopCardSettings.getMusicPackage(ctx);
+        final boolean wasShowing = pipPackage != null && !pipPackage.isEmpty()
+                && cn.youth996.ui.core.PipDisplayManager.get().isShowing(pipPackage);
+
         final boolean wasEnabled = map
                 ? FloatingWindowManager.isMapPipCustomizeEnabled(ctx)
                 : FloatingWindowManager.isMusicPipCustomizeEnabled(ctx);
         final FloatingWindowManager.MapCustomize oldValue = map
                 ? FloatingWindowManager.getMapPipCustomize(ctx)
                 : FloatingWindowManager.getMusicPipCustomize(ctx);
+        // 设置弹窗期间悬浮地图被暂停，关闭设置时又跳过了自动恢复，这里记录用于结束后恢复
+        final boolean restoreFloatMap = floatMapWasShowingBeforeSettings();
         final boolean[] confirmed = {false};
 
         FloatingWindowManager.MapCustomize current;
@@ -1305,32 +1405,62 @@ public class SettingsSystemFragment extends Fragment {
                 R.id.stepper_top, R.id.stepper_left, R.id.stepper_width, R.id.stepper_height
         };
 
-        // 参数变化即写入并实时应用到桌面上的真实画中画窗口
-        Runnable applyLive = () -> {
-            FloatingWindowManager.MapCustomize value = toCustomize(values);
-            if (map) {
-                FloatingWindowManager.setMapPipCustomize(ctx, value);
-            } else {
-                FloatingWindowManager.setMusicPipCustomize(ctx, value);
-            }
-            if (activity != null) activity.applyPipCustomizeLive();
+        // 画中画卡片是挂在 Activity 内容区里的，取内容区原点/尺寸用于平移与裁剪
+        final int[] contentBox = new int[] {
+                0, 0,
+                ctx.getResources().getDisplayMetrics().widthPixels,
+                ctx.getResources().getDisplayMetrics().heightPixels
         };
+        if (activity != null) {
+            View content = activity.findViewById(android.R.id.content);
+            if (content != null) {
+                int[] loc = new int[2];
+                content.getLocationOnScreen(loc);
+                contentBox[0] = loc[0];
+                contentBox[1] = loc[1];
+                contentBox[2] = content.getWidth();
+                contentBox[3] = content.getHeight();
+            }
+        }
 
-        // 地图窗口在左侧，面板放右边；音乐窗口在右侧，面板放左边
-        android.app.Dialog dialog = createCustomizeDialog(dialogView,
-                map ? "地图画中画窗口自定义" : "音乐画中画窗口自定义", map);
+        final BorderOverlay overlay = createBorderOverlayDialog(dialogView,
+                map ? "地图画中画窗口自定义" : "音乐画中画窗口自定义");
+        final float densityForBorder = density;
+
+        // 边框即真实画中画窗口：只更新边框，不再实时改动真实窗口
+        Runnable applyLive = () -> {
+            int[] rect = FloatingWindowManager.getPipRect(ctx, toCustomize(values));
+            rect[0] += contentBox[0];
+            rect[1] += contentBox[1];
+            if (contentBox[2] > 0 && contentBox[3] > 0) {
+                int left = Math.max(rect[0], contentBox[0]);
+                int top = Math.max(rect[1], contentBox[1]);
+                int right = Math.min(rect[0] + rect[2], contentBox[0] + contentBox[2]);
+                int bottom = Math.min(rect[1] + rect[3], contentBox[1] + contentBox[3]);
+                rect[0] = left;
+                rect[1] = top;
+                rect[2] = Math.max(1, right - left);
+                rect[3] = Math.max(1, bottom - top);
+            }
+            overlay.updateBorder(rect, 16, densityForBorder);
+        };
 
         for (int i = 0; i < ids.length; i++) {
             LinearLayout stepper = dialogView.findViewById(ids[i]);
             bindStepperEditText(stepper, values, i, step[i], min[i], max[i], applyLive);
         }
 
+        // 调整期间隐藏真实画中画窗口
+        if (wasShowing) {
+            cn.youth996.ui.core.PipDisplayManager.get().hide(pipPackage);
+        }
+
         dismissSettingsDialog();
         applyLive.run();
 
-        dialog.setOnDismissListener(d -> {
+        overlay.dialog.setOnDismissListener(d -> {
             if (!confirmed[0]) {
-                // 取消：恢复原有配置并还原桌面窗口状态
+                // 取消：恢复原有配置
                 FloatingWindowManager.MapCustomize restore =
                         new FloatingWindowManager.MapCustomize(wasEnabled,
                                 oldValue.topDp, oldValue.leftDp, oldValue.widthDp,
@@ -1340,11 +1470,16 @@ public class SettingsSystemFragment extends Fragment {
                 } else {
                     FloatingWindowManager.setMusicPipCustomize(ctx, restore);
                 }
-                if (activity != null) activity.restoreDesktopWindowsAfterCustomize();
+            }
+            reopenPipWindow(activity, ctx, map, wasShowing, pipPackage);
+            if (restoreFloatMap) {
+                FloatingWindowManager.showAmapFloatMap(ctx);
             }
             refreshMapPipCustomizeStatus();
             refreshMusicPipCustomizeStatus();
         });
+
+        dialogView.findViewById(R.id.btn_cancel).setOnClickListener(v -> overlay.dialog.dismiss());
 
         dialogView.findViewById(R.id.btn_reset).setOnClickListener(v -> {
             FloatingWindowManager.MapCustomize def = map
@@ -1372,14 +1507,31 @@ public class SettingsSystemFragment extends Fragment {
                 FloatingWindowManager.setMusicPipCustomize(ctx, value);
                 refreshMusicPipCustomizeStatus();
             }
-            if (activity != null) activity.applyPipCustomizeLive();
-            dialog.dismiss();
+            overlay.dialog.dismiss();
         });
     }
 
     /**
-     * 弹出"悬浮地图窗口自定义"对话框（参考叁迪UI 设置页的悬浮地图窗口自定义面板）。
-     * 实时预览：拖动步进器时预览区域同步更新模拟悬浮窗的位置/尺寸/圆角。
+     * 调整结束后按最新配置重新打开画中画窗口（原本未打开则不主动拉起）。
+     */
+    private void reopenPipWindow(MainActivity activity, Context ctx, boolean map,
+                                 boolean wasShowing, String pipPackage) {
+        if (activity == null || !wasShowing || pipPackage == null || pipPackage.isEmpty()) {
+            return;
+        }
+        FloatingWindowManager.MapCustomize c = map
+                ? FloatingWindowManager.getMapPipCustomize(ctx)
+                : FloatingWindowManager.getMusicPipCustomize(ctx);
+        int[] rect = FloatingWindowManager.getPipRect(ctx, c);
+        cn.youth996.ui.core.PipDisplayManager.get()
+                .show(activity, pipPackage, rect[0], rect[1], rect[2], rect[3]);
+        activity.restoreDesktopWindowsAfterCustomize();
+    }
+
+    /**
+     * 弹出"悬浮地图窗口自定义"对话框。
+     * 调整期间隐藏真实悬浮地图，只显示与地图窗口等大等位的边框，
+     * 调参按钮放在边框内部，避免输入框被悬浮地图遮挡。
      */
     private void showMapFloatCustomizeDialog() {
         if (getContext() == null) return;
@@ -1389,7 +1541,10 @@ public class SettingsSystemFragment extends Fragment {
         View dialogView = inflater.inflate(R.layout.dialog_map_pip_customize, null);
 
         final boolean wasEnabled = FloatingWindowManager.isMapCustomizeEnabled(ctx);
-        final boolean wasShowing = FloatingWindowManager.isAmapFloatShowing();
+        // 设置弹窗打开时会暂停悬浮地图，这里要连"打开设置前是否在显示"一起算，
+        // 否则调整结束不会重新打开地图。
+        final boolean wasShowing = floatMapWasShowingBeforeSettings()
+                || FloatingWindowManager.isAmapFloatShowing();
         final FloatingWindowManager.MapCustomize oldValue = FloatingWindowManager.getMapCustomize(ctx);
         final boolean[] confirmed = {false};
 
@@ -1422,39 +1577,41 @@ public class SettingsSystemFragment extends Fragment {
                 R.id.stepper_height, R.id.stepper_corner
         };
 
-        // 参数变化即写入并实时应用到桌面上的真实悬浮地图
-        Runnable applyLive = () -> {
-            FloatingWindowManager.setMapCustomize(ctx, toCustomize(values));
-            if (activity != null) activity.applyMapFloatCustomizeLive();
-        };
-
-        // 悬浮地图在左侧，调参面板贴右边
-        android.app.Dialog dialog = createCustomizeDialog(dialogView, "悬浮地图窗口自定义", true);
+        // 边框即真实地图窗口：调整过程中只更新边框位置/大小，不显示悬浮地图
+        final BorderOverlay overlay = createBorderOverlayDialog(dialogView, "悬浮地图窗口自定义");
+        final float densityForBorder = ctx.getResources().getDisplayMetrics().density;
+        Runnable applyLive = () -> overlay.updateBorder(
+                FloatingWindowManager.getMapFloatRect(ctx, toCustomize(values)),
+                values[4], densityForBorder);
 
         for (int i = 0; i < ids.length; i++) {
             LinearLayout stepper = dialogView.findViewById(ids[i]);
             bindStepperEditText(stepper, values, i, step[i], min[i], max[i], applyLive);
         }
 
+        // 调整期间隐藏真实的悬浮地图，只显示与地图窗口等大等位的边框
+        if (FloatingWindowManager.isAmapFloatShowing()) {
+            FloatingWindowManager.hideAmapFloatMap(ctx);
+        }
+
         dismissSettingsDialog();
         applyLive.run();
 
-        dialog.setOnDismissListener(d -> {
+        overlay.dialog.setOnDismissListener(d -> {
             if (!confirmed[0]) {
-                // 取消：恢复原有配置；如果之前没显示悬浮地图则直接关闭
+                // 取消：恢复原有配置；之前显示过悬浮地图则按原参数恢复
                 FloatingWindowManager.setMapCustomize(ctx,
                         new FloatingWindowManager.MapCustomize(wasEnabled,
                                 oldValue.topDp, oldValue.leftDp, oldValue.widthDp,
                                 oldValue.heightDp, oldValue.cornerDp));
-                if (FloatingWindowManager.isAmapFloatShowing()) {
-                    FloatingWindowManager.hideAmapFloatMap(ctx);
-                }
                 if (wasShowing) {
                     FloatingWindowManager.showAmapFloatMap(ctx);
                 }
             }
             refreshMapFloatCustomizeStatus();
         });
+
+        dialogView.findViewById(R.id.btn_cancel).setOnClickListener(v -> overlay.dialog.dismiss());
 
         // --- 底部按钮 ---
         dialogView.findViewById(R.id.btn_reset).setOnClickListener(v -> {
@@ -1478,81 +1635,135 @@ public class SettingsSystemFragment extends Fragment {
             confirmed[0] = true;
             FloatingWindowManager.setMapCustomize(ctx, toCustomize(values));
             refreshMapFloatCustomizeStatus();
-            if (activity != null) activity.applyMapFloatCustomizeLive();
-            dialog.dismiss();
+            // 调整前显示中才重新打开；原本未显示则不主动拉起
+            if (activity != null && wasShowing) {
+                activity.applyMapFloatCustomizeLive();
+            }
+            overlay.dialog.dismiss();
         });
     }
 
     /**
-     * 创建"悬浮调参面板"：小尺寸、靠一侧悬浮，不压暗桌面，
-     * 方便一边看桌面上的真实窗口一边调参数。
-     *
-     * @param panelOnRight true 贴右上角，false 贴左上角（避开被调整的窗口）
+     * 边框式自定义面板：
+     * 用一个铺满全屏的透明对话框承载"与真实地图/音乐卡片等大等位"的边框，
+     * 调参控件直接放在边框内部，避免被悬浮地图或桌面卡片遮挡。
+     * 输入框获得焦点时由系统输入法覆盖在对话框之上（键盘始终显示在边框上层）。
      */
-    private android.app.Dialog createCustomizeDialog(View dialogView, String title, boolean panelOnRight) {
-        android.app.Dialog dialog = new android.app.Dialog(requireContext(),
-                android.R.style.Theme_Translucent_NoTitleBar);
-        dialog.setContentView(dialogView);
+    private static final class BorderOverlay {
+        android.app.Dialog dialog;
+        FrameLayout borderFrame;
+        View panel;
 
-        TextView titleView = dialogView.findViewById(R.id.text_customize_title);
+        /** 按像素矩形与圆角更新边框（矩形来自真实窗口的同一套裁剪逻辑） */
+        void updateBorder(int[] rect, int cornerDp, float density) {
+            ViewGroup.LayoutParams raw = borderFrame.getLayoutParams();
+            if (raw instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) raw;
+                lp.width = Math.max(1, rect[2]);
+                lp.height = Math.max(1, rect[3]);
+                lp.leftMargin = rect[0];
+                lp.topMargin = rect[1];
+                borderFrame.setLayoutParams(lp);
+            }
+            // 面板限制在边框内且不超过舒适宽度，避免在超宽地图边框里被拉得过长
+            if (panel != null) {
+                int innerAvailable = rect[2] - Math.round(24 * density);
+                int panelWidth = Math.max(1,
+                        Math.min(innerAvailable, Math.round(360 * density)));
+                ViewGroup.LayoutParams panelLp = panel.getLayoutParams();
+                if (panelLp != null) {
+                    panelLp.width = panelWidth;
+                    panel.setLayoutParams(panelLp);
+                }
+            }
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.RECTANGLE);
+            bg.setColor(0x14FFFFFF);
+            bg.setStroke(Math.max(2, Math.round(2 * density)), 0xFF00BCD4);
+            bg.setCornerRadius(Math.max(0, cornerDp) * density);
+            borderFrame.setBackground(bg);
+        }
+    }
+
+    /**
+     * 创建边框式自定义对话框：全屏透明窗口 + 边框容器 + 内嵌调参面板。
+     * 边框宽高/位置初始为 1px，由调用方随后 {@link BorderOverlay#updateBorder} 刷新。
+     */
+    private BorderOverlay createBorderOverlayDialog(View panel, String title) {
+        final Context ctx = requireContext();
+        final float density = ctx.getResources().getDisplayMetrics().density;
+
+        BorderOverlay overlay = new BorderOverlay();
+        overlay.dialog = new android.app.Dialog(ctx, android.R.style.Theme_Translucent_NoTitleBar);
+
+        FrameLayout root = new FrameLayout(ctx);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
+        overlay.dialog.setContentView(root);
+
+        FrameLayout borderFrame = new FrameLayout(ctx);
+        borderFrame.setClipChildren(false);
+        overlay.borderFrame = borderFrame;
+        root.addView(borderFrame, new FrameLayout.LayoutParams(1, 1));
+
+        // 面板放在边框内部，超出边框时可滚动
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.setFillViewport(false);
+        int innerPad = Math.round(12 * density);
+        scroll.setPadding(innerPad, innerPad, innerPad, innerPad);
+        scroll.setClipToPadding(false);
+        borderFrame.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        TextView titleView = panel.findViewById(R.id.text_customize_title);
         if (titleView != null) titleView.setText(title);
-        // 自定义时桌面上直接显示真实窗口，去掉缩放模拟预览区
-        View preview = dialogView.findViewById(R.id.preview_container);
+        // 边框已代表真实窗口，不再需要模拟预览区
+        View preview = panel.findViewById(R.id.preview_container);
         if (preview != null) preview.setVisibility(View.GONE);
+        scroll.addView(panel, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        overlay.panel = panel;
 
-        dialog.setCanceledOnTouchOutside(true);
-        dialog.show();
+        overlay.dialog.setCanceledOnTouchOutside(true);
+        overlay.dialog.show();
 
-        android.view.Window window = dialog.getWindow();
+        android.view.Window window = overlay.dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(
                     new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-            final int margin = Math.round(24 * dm.density);
-            final int panelWidth = Math.min(Math.round(440 * dm.density),
-                    Math.round(dm.widthPixels * 0.42f));
-            final int screenW = dm.widthPixels;
-            window.setLayout(panelWidth, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+            // 全屏铺满 + 允许绘制到状态栏下方，保证边框坐标与真实窗口完全一致
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                    | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+            window.getDecorView().setPadding(0, 0, 0, 0);
+            // 键盘弹出时整体上移，避免输入框被输入法遮挡
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+                    | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED);
+
             android.view.WindowManager.LayoutParams lp = window.getAttributes();
             lp.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
-            lp.x = panelOnRight ? screenW - panelWidth - margin : margin;
-            lp.y = margin;
+            lp.x = 0;
+            lp.y = 0;
+            lp.width = android.view.WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = android.view.WindowManager.LayoutParams.MATCH_PARENT;
             window.setAttributes(lp);
-
-            // 标题栏可拖动，避免面板挡住正在调整的真实窗口
-            if (titleView != null) {
-                final float[] down = new float[2];
-                final int[] origin = new int[2];
-                titleView.setOnTouchListener((v, event) -> {
-                    switch (event.getActionMasked()) {
-                        case android.view.MotionEvent.ACTION_DOWN:
-                            down[0] = event.getRawX();
-                            down[1] = event.getRawY();
-                            origin[0] = window.getAttributes().x;
-                            origin[1] = window.getAttributes().y;
-                            return true;
-                        case android.view.MotionEvent.ACTION_MOVE:
-                            android.view.WindowManager.LayoutParams p = window.getAttributes();
-                            p.x = Math.max(0, Math.min(screenW - panelWidth,
-                                    origin[0] + Math.round(event.getRawX() - down[0])));
-                            p.y = Math.max(0,
-                                    origin[1] + Math.round(event.getRawY() - down[1]));
-                            window.setAttributes(p);
-                            return true;
-                        default:
-                            return false;
-                    }
-                });
-            }
+            window.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT);
         }
-        return dialog;
+        return overlay;
     }
 
-    /** 关闭此前的设置弹窗，让桌面上的真实窗口露出来 */
+    /** 关闭此前的设置弹窗，让桌面上的真实窗口露出来；不自动恢复悬浮地图 */
     private void dismissSettingsDialog() {
         if (getParentFragment() instanceof SettingsDialogFragment) {
-            ((SettingsDialogFragment) getParentFragment()).dismissAllowingStateLoss();
+            ((SettingsDialogFragment) getParentFragment()).dismissForCustomize();
         }
+    }
+
+    /** 打开设置前悬浮地图是否在显示（自定义结束时用于恢复） */
+    private boolean floatMapWasShowingBeforeSettings() {
+        return getParentFragment() instanceof SettingsDialogFragment
+                && ((SettingsDialogFragment) getParentFragment())
+                        .wasFloatMapShowingBeforeSettings();
     }
 
     private MainActivity mainActivity() {

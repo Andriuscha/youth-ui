@@ -231,26 +231,22 @@ public class FloatingWindowManager {
      *
      * 原生 activity_main.xml 里 music_player_card 是：
      *   - width = 300dp (@dimen/music_card_width)
-     *   - height = match_parent（紧贴上下）
-     *   - 紧贴导航卡右边（悬浮地图默认 left=20, width=屏宽-20-300-8-16 → 音乐卡 left = 20 + width + 8 = 屏宽 - 324dp）
-     *   - marginTop = 8dp (导航卡的 marginTop)
+     *   - height = match_parent（与屏幕等高）
+     *   - gravity = end|center_vertical，marginEnd = 16dp → left = 屏宽 - 16dp - 300dp
+     *   - 没有 marginTop，top = 0
      */
     public static MapCustomize getDefaultMusicCustomize(Context context) {
         float density = context.getResources().getDisplayMetrics().density;
         int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
         int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
         int musicCardWidthPx = (int) (300 * density);
-        int gapPx = (int) (8 * density);
 
-        // 默认 left 悬浮地图：left=20, width=screenWidth - 20 - musicCardWidth - gap - 16
-        // → 音乐卡 left = 20 + (screenWidth - 20 - 300dp - 8dp - 16dp) + 8dp = screenWidth - 316dp
-        // 直接算：
         int rightPaddingPx = (int) (16 * density);
         int leftPx = screenWidth - rightPaddingPx - musicCardWidthPx;
 
-        int marginTopPx = (int) (8 * density);
-        int heightPx = screenHeight - marginTopPx;
-        int topPx = marginTopPx;
+        // 原生卡片 height=match_parent、无 marginTop，直接贴满整个屏幕高度
+        int heightPx = screenHeight;
+        int topPx = 0;
 
         return new MapCustomize(
                 true,
@@ -298,6 +294,68 @@ public class FloatingWindowManager {
     public static boolean isMusicCustomizeEnabled(Context context) {
         return context.getSharedPreferences(MAP_PREFS_NAME, Context.MODE_PRIVATE)
                 .getBoolean(KEY_MUSIC_CUSTOM_ENABLED, false);
+    }
+
+    /**
+     * 按自定义值计算悬浮地图真实窗口的像素矩形（x,y,w,h）。
+     * 裁剪规则与 {@link #showAmapFloatMap(Context)} 完全一致，
+     * 供设置页在调整参数时绘制"与真实窗口等大等位"的边框。
+     */
+    public static int[] getMapFloatRect(Context context, MapCustomize c) {
+        android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        float density = dm.density;
+        int screenWidth = dm.widthPixels;
+        int screenHeight = dm.heightPixels;
+
+        int minMargin = (int) (8 * density);
+        int x = Math.max(minMargin, Math.round(c.leftDp * density));
+        int y = Math.max(getSystemStatusBarHeightPx(context) + minMargin,
+                Math.round(c.topDp * density));
+        int width = Math.min(screenWidth - x - minMargin,
+                Math.max((int) (200 * density), Math.round(c.widthDp * density)));
+        int height = Math.min(screenHeight - y - minMargin,
+                Math.max((int) (150 * density), Math.round(c.heightDp * density)));
+        return new int[]{x, y, Math.max(1, width), Math.max(1, height)};
+    }
+
+    /**
+     * 按自定义值计算音乐卡片真实位置的像素矩形（x,y,w,h）。
+     * 与 MainActivity#applyMusicCardCustomize 的定位/裁剪规则保持一致。
+     */
+    public static int[] getMusicCardRect(Context context, MapCustomize c) {
+        android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        float density = dm.density;
+        int screenW = dm.widthPixels;
+        int screenH = dm.heightPixels;
+
+        // 允许贴边：原生默认卡片就是 top=0、height=屏高，
+        // 这里不能再额外加 8dp 边距，否则边框会和真实卡片错位。
+        int widthPx = Math.max((int) (100 * density),
+                Math.min(screenW, (int) (c.widthDp * density)));
+        int heightPx = Math.max((int) (80 * density),
+                Math.min(screenH, (int) (c.heightDp * density)));
+        int leftPx = Math.max(0,
+                Math.min(screenW - widthPx, (int) (c.leftDp * density)));
+        int topPx = Math.max(0,
+                Math.min(screenH - heightPx, (int) (c.topDp * density)));
+        return new int[]{leftPx, topPx, widthPx, heightPx};
+    }
+
+    /**
+     * 按自定义值计算画中画窗口的像素矩形（x,y,w,h），限制在屏幕内。
+     * 与 MainActivity#customizeToPipRect 的换算规则一致，
+     * 供设置页绘制"与画中画窗口等大等位"的边框。
+     */
+    public static int[] getPipRect(Context context, MapCustomize c) {
+        android.util.DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+        float density = metrics.density;
+        int screenWidth = metrics.widthPixels;
+        int screenHeight = metrics.heightPixels;
+        int x = Math.max(0, Math.min(Math.round(c.leftDp * density), screenWidth));
+        int y = Math.max(0, Math.min(Math.round(c.topDp * density), screenHeight));
+        int width = Math.max(1, Math.min(Math.round(c.widthDp * density), screenWidth - x));
+        int height = Math.max(1, Math.min(Math.round(c.heightDp * density), screenHeight - y));
+        return new int[]{x, y, width, height};
     }
 
     // ==================== 画中画窗口自定义（地图/音乐） ====================
@@ -482,11 +540,13 @@ public class FloatingWindowManager {
                     + " isShowing=" + isAmapFloatShowing + " isEnabled=" + isAmapFloatEnabled);
             //endregion
 
-            // 设置悬浮窗位置和尺寸
+            // 注意：高德 showmap 广播的 w/h 是窗口右/下边缘坐标（并非宽高），
+            // 其内部按 w-x / h-y 计算真实窗口尺寸。这里统一把宽高换算成边缘坐标，
+            // 保证真实悬浮窗与边框（x,y,width,height）完全一致。
             intent.putExtra("x", x);
             intent.putExtra("y", y);
-            intent.putExtra("w", width);
-            intent.putExtra("h", height);
+            intent.putExtra("w", x + width);
+            intent.putExtra("h", y + height);
             
             context.sendBroadcast(intent);
             isAmapFloatShowing = true;
@@ -519,19 +579,12 @@ public class FloatingWindowManager {
         // 悬浮大面板模式：优先使用用户自定义窗口参数（若已启用）
         if (isMapCustomizeEnabled(context)) {
             MapCustomize c = getMapCustomize(context);
-            int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-            int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
-
             // 最小安全限制：宽度不能小于 200dp、高度不能小于 150dp、不能超出屏幕
-            int minMargin = (int) (8 * density);
-            int x = Math.max(minMargin, (int) (c.leftDp * density));
-            int y = Math.max(getSystemStatusBarHeightPx(context) + minMargin, (int) (c.topDp * density));
-            int width = Math.min(screenWidth - x - minMargin, Math.max((int) (200 * density), (int) (c.widthDp * density)));
-            int height = Math.min(screenHeight - y - minMargin, Math.max((int) (150 * density), (int) (c.heightDp * density)));
+            int[] rect = getMapFloatRect(context, c);
 
             Log.i(TAG, "【悬浮窗口自定义】使用自定义参数: top=" + c.topDp + "dp, left=" + c.leftDp
                     + "dp, " + c.widthDp + "x" + c.heightDp + "dp, corner=" + c.cornerDp + "dp");
-            showAmapFloatMap(context, x, y, width, height);
+            showAmapFloatMap(context, rect[0], rect[1], rect[2], rect[3]);
             return;
         }
 
@@ -576,9 +629,8 @@ public class FloatingWindowManager {
         int x = screenWidth - width - marginPx;
         int y = getSystemStatusBarHeightPx(context) + marginPx;
 
-        // 注意：高德 showmap 广播的 w/h 实际是窗口右/下边缘坐标（并非宽高），
-        // 实测其内部按 w-x / h-y 计算实际窗口尺寸，x 较大时直接传宽高会得到负值导致创建失败
-        showAmapFloatMap(context, x, y, x + width, y + height);
+        // 宽高由 showAmapFloatMap 内部统一换算成高德需要的右/下边缘坐标
+        showAmapFloatMap(context, x, y, width, height);
     }
 
     /**

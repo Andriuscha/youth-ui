@@ -37,6 +37,9 @@ public class SettingsDialogFragment extends DialogFragment {
     /** 打开设置前悬浮地图是否在显示（用于关闭设置后自动恢复） */
     private boolean floatMapWasShowing = false;
 
+    /** 转去窗口自定义时，关闭设置弹窗不要自动恢复悬浮地图（由自定义面板接管） */
+    private boolean suppressFloatMapResume = false;
+
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -47,9 +50,24 @@ public class SettingsDialogFragment extends DialogFragment {
     public void onDismiss(@NonNull android.content.DialogInterface dialog) {
         super.onDismiss(dialog);
         // 弹窗关闭 → 恢复悬浮地图（如果打开前在显示）
-        if (getContext() != null && floatMapWasShowing) {
+        // 若正在进入窗口自定义，则跳过，避免悬浮地图盖住自定义边框/输入框
+        if (!suppressFloatMapResume && getContext() != null && floatMapWasShowing) {
             FloatingWindowManager.resumeAmapFloatMap(getContext());
         }
+    }
+
+    /**
+     * 打开窗口自定义时关闭设置弹窗，但不自动恢复悬浮地图。
+     * 自定义面板会先隐藏悬浮窗，并在调整结束后按需要重新打开。
+     */
+    public void dismissForCustomize() {
+        suppressFloatMapResume = true;
+        dismissAllowingStateLoss();
+    }
+
+    /** 打开设置前悬浮地图是否在显示（供自定义面板判断调整后是否需要重新打开） */
+    public boolean wasFloatMapShowingBeforeSettings() {
+        return floatMapWasShowing;
     }
 
     @Nullable
