@@ -65,16 +65,36 @@
             android:theme="@style/Theme.YouthUI">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+            桌面（HOME）入口必须放在 activity-alias 上，且清单中保持 enabled=false。
+            比亚迪系统安装器 PackageInstallerActivity.processPackageUri() 会扫描清单里
+            同时满足 enabled && exported 且带 android.intent.category.HOME 的组件，
+            命中即拦截安装并提示“不支持安装桌面类应用”。
+            安装完成后由 YouthApp 在运行时通过 setComponentEnabledSetting 启用该别名。
+        -->
+        <activity-alias
+            android:name=".core.HomeAlias"
+            android:targetActivity="cn.youth996.ui.core.MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.YouthUI">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
                 <!-- BYD 车机 Home 键专用 action，参考第三方桌面注册方式 -->
                 <action android:name="shinco.intent.action.LAUNCHER" />
                 <action android:name="com.hk.LAUNCHER" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.LAUNCHER" />
                 <!-- 车机识别“第三方桌面”的标记类别 -->
                 <category android:name="android.intent.category.HOME_ONLY" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <activity
             android:name="cn.youth996.ui.ui.AppDrawerActivity"

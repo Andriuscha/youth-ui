@@ -1666,8 +1666,11 @@ public class SettingsSystemFragment extends Fragment {
      */
     private void setAsHomeLauncher() {
         if (getContext() == null) return;
+        // 桌面入口别名默认为 disabled（规避系统安装器对桌面类应用的安装拦截），
+        // 设置默认桌面前先确保别名已启用，否则 HOME 角色/组件解析找不到入口。
+        cn.youth996.ui.YouthApp.ensureHomeAliasEnabled(requireContext());
         String packageName = requireContext().getPackageName();
-        String component = packageName + "/" + MainActivity.class.getName();
+        String component = packageName + "/" + cn.youth996.ui.YouthApp.HOME_ALIAS;
 
         new AdbProtocolClient(requireContext(), "127.0.0.1", 5555)
                 .executeShellCommands(new String[]{

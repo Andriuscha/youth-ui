@@ -2,6 +2,9 @@ package cn.youth996.ui;
 
 import android.app.Activity;
 import android.app.Application;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.util.Log;
 
@@ -24,6 +27,32 @@ import cn.youth996.ui.manager.ThemeManager;
 public class YouthApp extends Application {
 
     private static final String TAG = "YouthApp";
+
+    /** 桌面（HOME）入口别名，清单中默认 enabled=false，运行时可动态启用。 */
+    public static final String HOME_ALIAS = "cn.youth996.ui.core.HomeAlias";
+
+    /**
+     * 启用桌面入口别名。
+     *
+     * 比亚迪系统安装器会拦截清单中 enabled 且带 CATEGORY_HOME 的组件，
+     * 因此该别名在清单里必须是 disabled 状态；安装完成后在运行时启用，
+     * 以便 Home 键、默认桌面角色和系统“默认应用”列表能正常识别。
+     */
+    public static void ensureHomeAliasEnabled(Context context) {
+        if (context == null) return;
+        try {
+            ComponentName alias = new ComponentName(context, HOME_ALIAS);
+            PackageManager pm = context.getPackageManager();
+            if (pm.getComponentEnabledSetting(alias) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                pm.setComponentEnabledSetting(alias,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        PackageManager.DONT_KILL_APP);
+                Log.i(TAG, "已启用桌面入口别名: " + HOME_ALIAS);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "启用桌面入口别名失败: " + e.getMessage());
+        }
+    }
 
     /**
      * 全局 Activity 生命周期监听：
@@ -60,6 +89,7 @@ public class YouthApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        ensureHomeAliasEnabled(this);
         ThemeManager.applyNightMode(this);
         registerActivityLifecycleCallbacks(lifecycleCallbacks);
         // 注册授权设置变化监听（系统清掉通知监听/无障碍时自动恢复）
