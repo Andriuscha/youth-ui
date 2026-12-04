@@ -1595,6 +1595,13 @@ public class MainActivity extends AppCompatActivity {
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
         wallpaperVideoView.setVisibility(View.GONE);
+        // VideoView 默认以 AUDIOFOCUS_GAIN 请求音频焦点，桌面离开再回来时
+        // Surface 重建会重新 openVideo() 抢焦点，导致正在播放的音乐被系统暂停。
+        // 壁纸本身是静音的，这里禁用焦点请求，避免影响其他音频应用。
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            wallpaperVideoView.setAudioFocusRequest(
+                    android.media.AudioManager.AUDIOFOCUS_NONE);
+        }
         desktopContainer.addView(wallpaperVideoView, 2);
 
         // 在壁纸上加一层半透明遮罩，保证上方所有 UI 元素（导航、图标、文字）
