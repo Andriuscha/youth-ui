@@ -55,6 +55,9 @@ public class MusicPlayerManager {
     /** 歌词字号：当前行 / 上下行（sp） */
     private static final int LYRIC_CURRENT_SIZE_SP = 20;
     private static final int LYRIC_NEIGHBOR_SIZE_SP = 15;
+    /** 歌词行上下内边距（dp），拉开行间距，避免多行歌词挤在一起 */
+    private static final int LYRIC_CURRENT_PADDING_DP = 4;
+    private static final int LYRIC_NEIGHBOR_PADDING_DP = 3;
     private ImageView btnPlayPause;
     private Bitmap btnPlayBitmap;
     private Bitmap btnPauseBitmap;
@@ -397,8 +400,8 @@ public class MusicPlayerManager {
         if (available <= 0) {
             return 3;
         }
-        int currentH = measureLyricLineHeight(LYRIC_CURRENT_SIZE_SP, 4);
-        int neighborH = measureLyricLineHeight(LYRIC_NEIGHBOR_SIZE_SP, 0);
+        int currentH = measureLyricLineHeight(LYRIC_CURRENT_SIZE_SP, LYRIC_CURRENT_PADDING_DP);
+        int neighborH = measureLyricLineHeight(LYRIC_NEIGHBOR_SIZE_SP, LYRIC_NEIGHBOR_PADDING_DP);
         if (currentH <= 0 || neighborH <= 0) {
             return 3;
         }
@@ -473,7 +476,7 @@ public class MusicPlayerManager {
                 tv.setTypeface(mediumTypeface);
                 tv.setAlpha(1.0f);
                 applyLyricShadow(tv, 0x40000000);
-                int padding = dpToPx(4);
+                int padding = dpToPx(LYRIC_CURRENT_PADDING_DP);
                 tv.setPadding(0, padding, 0, padding);
             } else {
                 // 上下行：15sp + 淡色（不透明度提高，保证在模糊背景上可读）
@@ -481,6 +484,8 @@ public class MusicPlayerManager {
                 tv.setTextColor(secondaryColor);
                 tv.setAlpha(0.9f);
                 applyLyricShadow(tv, 0x33000000);
+                int padding = dpToPx(LYRIC_NEIGHBOR_PADDING_DP);
+                tv.setPadding(0, padding, 0, padding);
             }
             lyricsContainer.addView(tv);
         }
